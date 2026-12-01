@@ -26,7 +26,12 @@ if (command === "status") {
     console.log("no sessions recorded");
   } else {
     for (const [key, session] of rows) {
-      const trip = session.tripUntil && session.tripUntil > Date.now() ? "TRIPPED" : "ok";
+      const trip =
+        session.tripUntil && session.tripUntil > Date.now()
+          ? "TRIPPED"
+          : session.warnedAt
+            ? "WARNED"
+            : "ok";
       console.log(
         `${trip.padEnd(8)} fast=${String(session.fastStreak || 0).padStart(2)} trips=${String(session.tripCount || 0).padStart(2)} turns=${String(session.normalTurnsSinceCompaction || 0).padStart(2)} ${age(session.lastSeenAt)}  ${key}`
       );
@@ -47,6 +52,8 @@ if (command === "status") {
   }
   for (const [key, session] of candidates) {
     session.fastStreak = 0;
+    session.warnedAt = 0;
+    session.warnCount = 0;
     session.tripUntil = 0;
     session.compactionsSeen = 0;
     session.suppressed = false;

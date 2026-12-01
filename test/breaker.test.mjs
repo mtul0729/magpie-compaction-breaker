@@ -42,20 +42,48 @@ function options(dir, mode = "advisory") {
 }
 
 describe("breaker state machine", () => {
-  test("three fast compactions trip and write a checkpoint", () => {
+  test("three fast compactions warn without blocking", () => {
     const dir = mkdtempSync(join(tmpdir(), "breaker-"));
-    const opts = options(dir);
+    const opts = options(dir, "enforce");
 
     expect(processRequest(body(), ctx(), 1_000, opts).tripped).toBe(false);
     expect(processRequest(body(), ctx(), 31_000, opts).tripped).toBe(false);
 
     const third = body();
     const result = processRequest(third, ctx(), 61_000, opts);
-    expect(result.tripped).toBe(true);
+    expect(result.warned).toBe(true);
+    expect(result.tripped).toBe(false);
     expect(result.session.fastStreak).toBe(3);
     expect(existsSync(result.session.lastCheckpoint)).toBe(true);
-    expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain("Compaction breaker blocked");
+    expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain("Compaction breaker warning");
     expect(systemText(third)).toContain("[compaction-breaker]");
+    expect(systemText(third)).toContain("This is a warning, not a block");
+    expect(hasMarker(third)).toBe(false);
+  });
+
+  test("the fifth fast compaction blocks and writes a blocked checkpoint", () => {
+    const dir = mkdtempSync(join(tmpdir(), "breaker-"));
+    const opts = options(dir, "enforce");
+    const results = [];
+
+    for (let i = 0; i < 5; i += 1) {
+      const request = body();
+      results.push({ request, result: processRequest(request, ctx(), 1_000 + i * 30_000, opts) });
+    }
+
+    expect(results[2].result.warned).toBe(true);
+    expect(results[2].result.tripped).toBe(false);
+    expect(hasMarker(results[2].request)).toBe(false);
+
+    expect(results[3].result.warned).toBe(false);
+    expect(results[3].result.tripped).toBe(false);
+    expect(hasMarker(results[3].request)).toBe(false);
+
+    expect(results[4].result.tripped).toBe(true);
+    expect(hasMarker(results[4].request)).toBe(true);
+    expect(readFileSync(results[4].result.session.lastCheckpoint, "utf8")).toContain(
+      "Compaction breaker blocked"
+    );
   });
 
   test("normal turns between compactions prevent a trip", () => {
@@ -102,14 +130,16 @@ describe("breaker state machine", () => {
 
     processRequest(body(), ctx(), 1_000, opts);
     processRequest(body(), ctx(), 31_000, opts);
+    processRequest(body(), ctx(), 61_000, opts);
+    processRequest(body(), ctx(), 91_000, opts);
 
-    const third = body();
-    const tripped = processRequest(third, ctx(), 61_000, opts);
+    const fifth = body();
+    const tripped = processRequest(fifth, ctx(), 121_000, opts);
     expect(tripped.tripped).toBe(true);
-    expect(hasMarker(third)).toBe(true);
+    expect(hasMarker(fifth)).toBe(true);
 
     const retry = body();
-    const suppressed = processRequest(retry, ctx(), 91_000, opts);
+    const suppressed = processRequest(retry, ctx(), 151_000, opts);
     expect(suppressed.session.suppressed).toBe(true);
     expect(hasMarker(retry)).toBe(false);
   });
@@ -120,25 +150,35 @@ describe("breaker state machine", () => {
 
     await onRequest(body(), { ...ctx(), options }, 1_000);
     await onRequest(body(), { ...ctx(), options }, 31_000);
-    const third = await onRequest(body(), { ...ctx(), options }, 61_000);
+    await onRequest(body(), { ...ctx(), options }, 61_000);
+    await onRequest(body(), { ...ctx(), options }, 91_000);
+    const fifth = await onRequest(body(), { ...ctx(), options }, 121_000);
 
-    expect(hasMarker(third)).toBe(true);
+    expect(hasMarker(fifth)).toBe(true);
   });
 
-  test("advisory never marks the request", () => {
+  test("advisory warns and never marks the request", () => {
     const dir = mkdtempSync(join(tmpdir(), "breaker-"));
     const opts = options(dir, "advisory");
 
     processRequest(body(), ctx(), 1_000, opts);
     processRequest(body(), ctx(), 31_000, opts);
     const third = body();
-    const tripped = processRequest(third, ctx(), 61_000, opts);
-    expect(tripped.tripped).toBe(true);
+    const warned = processRequest(third, ctx(), 61_000, opts);
+    expect(warned.warned).toBe(true);
+    expect(warned.tripped).toBe(false);
     expect(hasMarker(third)).toBe(false);
     expect(systemText(third)).toContain("[compaction-breaker]");
+    expect(systemText(third)).toContain("This is a warning");
+
+    processRequest(body(), ctx(), 91_000, opts);
+    const fifth = body();
+    expect(processRequest(fifth, ctx(), 121_000, opts).tripped).toBe(true);
+    expect(hasMarker(fifth)).toBe(false);
+    expect(systemText(fifth)).toContain("kept compacting after a warning");
   });
 
-  test("Codex compaction_trigger trips without a compaction prompt", () => {
+  test("Codex compaction_trigger warns at three and blocks at five", () => {
     const dir = mkdtempSync(join(tmpdir(), "breaker-"));
     const opts = options(dir, "enforce");
     const triggerBody = () => ({ input: [{ type: "message", role: "user", content: "go on" }, { type: "compaction_trigger" }] });
@@ -147,8 +187,12 @@ describe("breaker state machine", () => {
     processRequest(triggerBody(), triggerCtx, 1_000, opts);
     processRequest(triggerBody(), triggerCtx, 31_000, opts);
     const third = triggerBody();
-    expect(processRequest(third, triggerCtx, 61_000, opts).tripped).toBe(true);
-    expect(hasMarker(third)).toBe(true);
+    expect(processRequest(third, triggerCtx, 61_000, opts).warned).toBe(true);
+    expect(hasMarker(third)).toBe(false);
+    processRequest(triggerBody(), triggerCtx, 91_000, opts);
+    const fifth = triggerBody();
+    expect(processRequest(fifth, triggerCtx, 121_000, opts).tripped).toBe(true);
+    expect(hasMarker(fifth)).toBe(true);
   });
 
   test("a new compaction item counts as a compaction", () => {
@@ -167,10 +211,19 @@ describe("breaker state machine", () => {
     processRequest(withItem("seal-2"), ctx(), 31_000, opts);
     processRequest(withItem("seal-3"), ctx(), 61_000, opts);
     const fourth = processRequest(withItem("seal-4"), ctx(), 91_000, opts);
-    expect(fourth.tripped).toBe(true);
+    expect(fourth.warned).toBe(true);
+    expect(fourth.tripped).toBe(false);
     expect(fourth.session.fastStreak).toBe(3);
 
-    const same = processRequest(withItem("seal-4"), ctx(), 121_000, opts);
+    const fifth = processRequest(withItem("seal-5"), ctx(), 121_000, opts);
+    expect(fifth.tripped).toBe(false);
+    expect(fifth.session.fastStreak).toBe(4);
+
+    const sixth = processRequest(withItem("seal-6"), ctx(), 151_000, opts);
+    expect(sixth.tripped).toBe(true);
+    expect(sixth.session.fastStreak).toBe(5);
+
+    const same = processRequest(withItem("seal-6"), ctx(), 181_000, opts);
     expect(same.tripped).toBe(false);
   });
 
@@ -187,11 +240,31 @@ describe("breaker state machine", () => {
     processRequest(withItem("seal-1"), ctx(), 1_000, opts);
     processRequest(withItem("seal-2"), ctx(), 31_000, opts);
     processRequest(withItem("seal-3"), ctx(), 61_000, opts);
-    expect(processRequest(withItem("seal-4"), ctx(), 91_000, opts).tripped).toBe(true);
+    expect(processRequest(withItem("seal-4"), ctx(), 91_000, opts).warned).toBe(true);
+    processRequest(withItem("seal-5"), ctx(), 121_000, opts);
+    expect(processRequest(withItem("seal-6"), ctx(), 151_000, opts).tripped).toBe(true);
 
     const normal = { input: [{ type: "message", role: "user", content: "next turn" }] };
-    processRequest(normal, { ...ctx(), query: "next turn" }, 121_000, opts);
+    processRequest(normal, { ...ctx(), query: "next turn" }, 181_000, opts);
     expect(hasMarker(normal)).toBe(false);
+  });
+
+  test("an expired warning is cleared and warns again instead of blocking", () => {
+    const dir = mkdtempSync(join(tmpdir(), "breaker-"));
+    const opts = { ...options(dir, "enforce"), warnThreshold: 2, blockThreshold: 3 };
+    const base = 1_000;
+
+    expect(processRequest(body(), ctx(), base, opts).warned).toBe(false);
+    expect(processRequest(body(), ctx(), base + 30_000, opts).warned).toBe(true);
+
+    const afterGrace = processRequest(body(), ctx(), base + 30_000 + 11 * 60 * 1000, opts);
+    expect(afterGrace.session.fastStreak).toBe(1);
+    expect(afterGrace.warned).toBe(false);
+    expect(afterGrace.tripped).toBe(false);
+
+    const again = processRequest(body(), ctx(), base + 60_000 + 11 * 60 * 1000, opts);
+    expect(again.warned).toBe(true);
+    expect(again.tripped).toBe(false);
   });
 });
 

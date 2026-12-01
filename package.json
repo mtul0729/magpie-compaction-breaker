@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "magpie gateway plugin: detect compaction thrashing, warn the agent, then optionally stop the next compaction",
   "type": "module",
   "private": true,
@@ -38,7 +38,9 @@
     "middleware": "./breaker.middleware.js",
     "options": {
       "mode": "enforce",
-      "threshold": 3,
+      "warnThreshold": 3,
+      "blockThreshold": 5,
+      "warnGraceMinutes": 10,
       "minSecondsBetween": 120,
       "fastWindowMinutes": 10,
       "minNormalTurns": 1,

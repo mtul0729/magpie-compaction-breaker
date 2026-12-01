@@ -13,10 +13,11 @@ export function onRequest(body, ctx) {
       // the injected note not disturbing the system prompt it matched on.
       if (typeof ctx.reject === "function") {
         const status = Number(options.rejectStatus) || 409;
-        const threshold = Number(options.threshold) || 3;
+        const warnThreshold = Number(options.warnThreshold ?? options.threshold) || 3;
+        const blockThreshold = Number(options.blockThreshold) || 5;
         return ctx.reject(
           status,
-          `compaction-breaker: ${threshold}+ fast compactions in a row. Stop this turn, write the checkpoint, and ask the user to resume. Do not retry compaction.`
+          `compaction-breaker: ${warnThreshold} fast compactions triggered a warning, and this session reached ${blockThreshold} before recovering. Stop this turn, fill in the checkpoint, and ask the user to resume. Do not retry compaction.`
         );
       }
     }

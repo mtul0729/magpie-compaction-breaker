@@ -12,7 +12,9 @@ import {
 
 export const DEFAULTS = {
   mode: "enforce",
-  threshold: 3,
+  warnThreshold: 3,
+  blockThreshold: 5,
+  warnGraceMinutes: 10,
   minSecondsBetween: 120,
   fastWindowMinutes: 10,
   minNormalTurns: 1,
@@ -24,17 +26,34 @@ export const DEFAULTS = {
   patterns: []
 };
 
-function optionsFrom(ctx) {
-  const given = ctx && ctx.options && typeof ctx.options === "object" ? ctx.options : {};
+function normalizeOptions(given) {
+  given = given && typeof given === "object" ? given : {};
   const options = { ...DEFAULTS, ...given };
-  options.threshold = Math.max(2, Number(options.threshold) || DEFAULTS.threshold);
+  const legacyThreshold = Number(given.threshold);
+  const warnSource =
+    given.warnThreshold !== undefined
+      ? Number(given.warnThreshold)
+      : Number.isFinite(legacyThreshold) && legacyThreshold >= 2
+        ? legacyThreshold
+        : DEFAULTS.warnThreshold;
+  options.warnThreshold = Math.max(2, warnSource || DEFAULTS.warnThreshold);
+  options.blockThreshold = Math.max(
+    options.warnThreshold,
+    Number(given.blockThreshold) || DEFAULTS.blockThreshold
+  );
+  options.threshold = options.warnThreshold;
   options.minSecondsBetween = Math.max(0, Number(options.minSecondsBetween) || 0);
   options.fastWindowMinutes = Math.max(1, Number(options.fastWindowMinutes) || DEFAULTS.fastWindowMinutes);
   options.minNormalTurns = Math.max(0, Number(options.minNormalTurns) || 0);
+  options.warnGraceMinutes = Math.max(0, Number(options.warnGraceMinutes) || 0);
   options.cooldownMinutes = Math.max(0, Number(options.cooldownMinutes) || 0);
   options.maxRejects = Math.max(0, Number(options.maxRejects) || 0);
   options.rejectStatus = Number(options.rejectStatus) || DEFAULTS.rejectStatus;
   return options;
+}
+
+function optionsFrom(ctx) {
+  return normalizeOptions(ctx && ctx.options && typeof ctx.options === "object" ? ctx.options : {});
 }
 
 function queryHash(query) {
@@ -57,12 +76,25 @@ function isCountableTurn(ctx, options) {
   return true;
 }
 
-function noteFor(session, options, checkpoint) {
+function warningNote(session, options, checkpoint) {
   const parts = [
-    "[compaction-breaker] This session has compacted too many times in a row too quickly.",
+    `[compaction-breaker] This session has compacted too many times in a row too quickly (${session.fastStreak} fast compactions).`,
+    "This is a warning, not a block.",
+    `A warning checkpoint was written to ${checkpoint}.`
+  ];
+  parts.push(
+    `If this reaches ${options.blockThreshold} fast compactions before the warning expires (${options.warnGraceMinutes} minutes), the next compaction will be blocked once.`,
+    "Converge now: fill in the checkpoint, stop re-reading whole files, narrow large command output, and commit a working slice before continuing."
+  );
+  return parts.join(" ");
+}
+
+function blockedNote(session, options, checkpoint) {
+  const parts = [
+    "[compaction-breaker] This session kept compacting after a warning was issued.",
     `Fast compactions in a row: ${session.fastStreak}. Trips this session: ${session.tripCount}.`
   ];
-  if (checkpoint) parts.push(`A checkpoint stub was written to ${checkpoint}.`);
+  if (checkpoint) parts.push(`A blocked checkpoint was written to ${checkpoint}.`);
   parts.push(
     "Stop starting new work now. Fill in the checkpoint with the current goal, what is verified, what is ruled out, the next concrete step, and the files or ranges that must not be re-read. Then report to the user and wait."
   );
@@ -85,6 +117,8 @@ function liveSession(state, key, now) {
     normalTurnsSinceCompaction: 0,
     lastQueryHash: "",
     lastCompactionItem: "",
+    warnedAt: 0,
+    warnCount: 0,
     tripUntil: 0,
     tripCount: 0,
     compactionsSeen: 0,
@@ -107,8 +141,15 @@ function noteCompaction(session, now, options, reason) {
 }
 
 export function processRequest(body, ctx = {}, now = Date.now(), options = optionsFrom(ctx)) {
+  options = normalizeOptions(options);
   if (Array.isArray(options.ignoreAgents) && options.ignoreAgents.includes(agentOf(ctx))) {
-    return { session: null, detection: { compact: false, reason: "ignored" }, dir: "", tripped: false };
+    return {
+      session: null,
+      detection: { compact: false, reason: "ignored" },
+      dir: "",
+      tripped: false,
+      warned: false
+    };
   }
   const dir = resolveDataDir(options);
   const state = loadState(dir);
@@ -119,9 +160,29 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
   state.sessions[key] = session;
   session.lastSeenAt = now;
 
-  const detection = detectCompaction(body, ctx, options);
   let changed = false;
+  if (session.tripUntil && now >= session.tripUntil) {
+    session.tripUntil = 0;
+    session.compactionsSeen = 0;
+    session.suppressed = false;
+    session.fastStreak = 0;
+    session.warnedAt = 0;
+    session.warnCount = 0;
+    changed = true;
+  }
+
+  const graceMs = options.warnGraceMinutes * 60 * 1000;
+  if (session.warnedAt && now - session.warnedAt > graceMs) {
+    session.warnedAt = 0;
+    session.warnCount = 0;
+    changed = true;
+  }
+
+  const warningActive = session.warnedAt > 0 && now - session.warnedAt <= graceMs;
+
+  const detection = detectCompaction(body, ctx, options);
   let trippedNow = false;
+  let warnedNow = false;
   let compactedNow = false;
   let reason = detection.reason;
 
@@ -150,11 +211,13 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
 
   if (compactedNow) {
     session.lastQueryHash = queryHash(ctx.query);
-    if (session.fastStreak >= options.threshold && (!session.tripUntil || now >= session.tripUntil)) {
+    if (!session.tripUntil && warningActive && session.fastStreak >= options.blockThreshold) {
       session.tripUntil = now + options.cooldownMinutes * 60 * 1000;
       session.tripCount += 1;
       session.compactionsSeen = 0;
       session.suppressed = false;
+      session.warnedAt = 0;
+      session.warnCount = 0;
       session.lastCheckpoint = writeCheckpoint(dir, {
         now,
         agent: agentOf(ctx),
@@ -178,6 +241,32 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
         tripCount: session.tripCount,
         checkpoint: session.lastCheckpoint
       });
+    } else if (!session.tripUntil && !warningActive && session.fastStreak >= options.warnThreshold) {
+      session.warnedAt = now;
+      session.warnCount = session.fastStreak;
+      session.lastCheckpoint = writeCheckpoint(dir, {
+        now,
+        agent: agentOf(ctx),
+        session: key,
+        model: ctx.model || body?.model || "",
+        cwd: ctx.cwd || "",
+        fastStreak: session.fastStreak,
+        tripCount: session.tripCount,
+        reason,
+        stage: "warning",
+        captureQuery: options.captureQuery,
+        query: ctx.query || ""
+      });
+      warnedNow = true;
+      appendEvent(dir, {
+        at: new Date(now).toISOString(),
+        event: "warn",
+        agent: agentOf(ctx),
+        session: key,
+        fastStreak: session.fastStreak,
+        tripCount: session.tripCount,
+        checkpoint: session.lastCheckpoint
+      });
     }
   } else if (isCountableTurn(ctx, options)) {
     const hash = queryHash(ctx.query);
@@ -188,26 +277,31 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
     }
   }
 
-  if (session.tripUntil && now >= session.tripUntil) {
-    session.tripUntil = 0;
-    session.compactionsSeen = 0;
-    session.suppressed = false;
-    session.fastStreak = 0;
-    changed = true;
-  } else if (session.tripUntil && detection.compact) {
+  if (session.tripUntil && detection.compact) {
     session.compactionsSeen += 1;
     if (session.compactionsSeen > options.maxRejects) session.suppressed = true;
     changed = true;
   }
 
-  if (session.tripUntil && now < session.tripUntil && options.mode !== "observe") {
+  if (
+    session.tripUntil &&
+    now < session.tripUntil &&
+    options.mode !== "observe"
+  ) {
     // Only a compaction request may carry the marker: the middleware rejects
     // any request that has it, and a normal turn must never be rejected.
     const marked = options.mode === "enforce" && !session.suppressed && detection.compact;
     addAdvisory(
       body,
-      noteFor(session, options, session.lastCheckpoint),
+      blockedNote(session, options, session.lastCheckpoint),
       marked ? MARKER : "",
+      ctx.protocol || ""
+    );
+  } else if ((warningActive || warnedNow) && options.mode !== "observe") {
+    addAdvisory(
+      body,
+      warningNote(session, options, session.lastCheckpoint),
+      "",
       ctx.protocol || ""
     );
   }
@@ -218,7 +312,12 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
       `compaction-breaker: tripped session=${key} agent=${agentOf(ctx)} fastStreak=${session.fastStreak} checkpoint=${session.lastCheckpoint}`
     );
   }
-  return { session, detection, dir, tripped: trippedNow };
+  if (warnedNow) {
+    console.log(
+      `compaction-breaker: warned session=${key} agent=${agentOf(ctx)} fastStreak=${session.fastStreak} checkpoint=${session.lastCheckpoint}`
+    );
+  }
+  return { session, detection, dir, tripped: trippedNow, warned: warnedNow };
 }
 
 export async function onRequest(body, ctx) {
