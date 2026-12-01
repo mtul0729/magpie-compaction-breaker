@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "magpie gateway plugin: detect compaction thrashing, warn the agent, then optionally stop the next compaction",
   "type": "module",
   "private": true,

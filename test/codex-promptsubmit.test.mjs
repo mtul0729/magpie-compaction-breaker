@@ -1,30 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { refillRows, runHook, startUsageServer } from "./helpers.mjs";
 
 const precompact = fileURLToPath(new URL("../bin/codex-precompact.mjs", import.meta.url));
 const sessionstart = fileURLToPath(new URL("../bin/codex-sessionstart.mjs", import.meta.url));
 const promptsubmit = fileURLToPath(new URL("../bin/codex-promptsubmit.mjs", import.meta.url));
+const SESSION = "session-1";
+const T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 
-function run(script, configDir, now, payload, env = {}) {
-  const result = spawnSync(process.execPath, [script], {
-    input: typeof payload === "string" ? payload : JSON.stringify(payload),
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: configDir,
-      COMPACTION_BREAKER_NOW: String(now),
-      ...env
-    },
-    encoding: "utf8"
-  });
-  expect(result.status).toBe(0);
-  return JSON.parse(result.stdout.trim());
-}
-
-function precompactEvent(session) {
+function precompactEvent(session = SESSION) {
   return {
     session_id: session,
     trigger: "auto",
@@ -34,7 +21,7 @@ function precompactEvent(session) {
   };
 }
 
-function promptEvent(session) {
+function promptEvent(session = SESSION) {
   return {
     session_id: session,
     turn_id: "turn-2",
@@ -45,7 +32,7 @@ function promptEvent(session) {
   };
 }
 
-function startEvent(session) {
+function startEvent(session = SESSION) {
   return {
     session_id: session,
     source: "compact",
@@ -55,113 +42,157 @@ function startEvent(session) {
   };
 }
 
-function compact(dir, session, times, env = {}) {
-  return times.map((now) => run(precompact, dir, now, precompactEvent(session), env));
+async function compact(dir, session, times, env = {}) {
+  const results = [];
+  for (const now of times) {
+    results.push(await runHook(precompact, dir, now, precompactEvent(session), env));
+  }
+  return results;
+}
+
+async function withUsage(rows, callback) {
+  const server = startUsageServer(rows);
+  try {
+    return await callback(server.url);
+  } finally {
+    server.stop();
+  }
 }
 
 describe("Codex UserPromptSubmit hook", () => {
-  test("injects the warning on the next user prompt and only once", () => {
+  test("injects the warning on the next user prompt and only once", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 1_000_000;
-    compact(dir, "session-1", [t0, t0 + 60_000, t0 + 120_000]);
+    const rows = refillRows(SESSION, [{ at: T0 }, { at: T0 + 60_000 }]);
 
-    const out = run(promptsubmit, dir, t0 + 121_000, promptEvent("session-1"));
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
-    expect(out.hookSpecificOutput.additionalContext).toContain("compaction-breaker");
-    expect(out.hookSpecificOutput.additionalContext).toContain("checkpoint");
-    expect(out.hookSpecificOutput.additionalContext).toContain("5 次");
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      await compact(dir, SESSION, [T0, T0 + 60_000], env);
 
-    const again = run(promptsubmit, dir, t0 + 122_000, promptEvent("session-1"));
-    expect(again.continue).toBe(true);
-    expect(again.hookSpecificOutput).toBeUndefined();
+      const out = await runHook(promptsubmit, dir, T0 + 61_000, promptEvent());
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+      expect(out.hookSpecificOutput.additionalContext).toContain("compaction-breaker");
+      expect(out.hookSpecificOutput.additionalContext).toContain("checkpoint");
+      expect(out.hookSpecificOutput.additionalContext).toContain("3.5x");
+
+      const again = await runHook(promptsubmit, dir, T0 + 62_000, promptEvent());
+      expect(again.continue).toBe(true);
+      expect(again.hookSpecificOutput).toBeUndefined();
+    });
   });
 
-  test("injects the blocked checkpoint when compaction was stopped and no SessionStart fires", () => {
+  test("injects the blocked checkpoint when compaction was stopped and no SessionStart fires", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 2_000_000;
-    const results = compact(dir, "session-1", [
-      t0,
-      t0 + 60_000,
-      t0 + 120_000,
-      t0 + 180_000,
-      t0 + 240_000
+    const rows = refillRows(SESSION, [
+      { at: T0 },
+      { at: T0 + 60_000 },
+      { at: T0 + 120_000 }
     ]);
-    expect(results[4].continue).toBe(false);
 
-    const out = run(promptsubmit, dir, t0 + 241_000, promptEvent("session-1"));
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
-    expect(out.hookSpecificOutput.additionalContext).toContain("已被中止");
-    expect(out.hookSpecificOutput.additionalContext).toContain("等待决定");
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      const results = await compact(dir, SESSION, [T0, T0 + 60_000, T0 + 120_000], env);
+      expect(results[2].continue).toBe(false);
+
+      const out = await runHook(promptsubmit, dir, T0 + 121_000, promptEvent());
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+      expect(out.hookSpecificOutput.additionalContext).toContain("已被中止");
+      expect(out.hookSpecificOutput.additionalContext).toContain("等待决定");
+    });
   });
 
-  test("does not double-inject when SessionStart already delivered the warning", () => {
+  test("does not double-inject when SessionStart already delivered the warning", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 3_000_000;
-    compact(dir, "session-1", [t0, t0 + 60_000, t0 + 120_000]);
+    const rows = refillRows(SESSION, [{ at: T0 }, { at: T0 + 60_000 }]);
 
-    const started = run(sessionstart, dir, t0 + 121_000, startEvent("session-1"));
-    expect(started.hookSpecificOutput.additionalContext).toContain("compaction-breaker");
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      await compact(dir, SESSION, [T0, T0 + 60_000], env);
 
-    const out = run(promptsubmit, dir, t0 + 122_000, promptEvent("session-1"));
+      const started = await runHook(sessionstart, dir, T0 + 61_000, startEvent());
+      expect(started.hookSpecificOutput.additionalContext).toContain("compaction-breaker");
+
+      const out = await runHook(promptsubmit, dir, T0 + 62_000, promptEvent());
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput).toBeUndefined();
+    });
+  });
+
+  test("still injects the block after SessionStart already delivered the earlier warning", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
+    const rows = refillRows(SESSION, [
+      { at: T0 },
+      { at: T0 + 60_000 },
+      { at: T0 + 120_000 }
+    ]);
+
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      await compact(dir, SESSION, [T0, T0 + 60_000], env);
+
+      const started = await runHook(sessionstart, dir, T0 + 61_000, startEvent());
+      expect(started.hookSpecificOutput.additionalContext).toContain("这次压缩已放行");
+
+      const blocked = await runHook(precompact, dir, T0 + 120_000, precompactEvent(), env);
+      expect(blocked.continue).toBe(false);
+
+      const out = await runHook(promptsubmit, dir, T0 + 121_000, promptEvent());
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput.additionalContext).toContain("已被中止");
+      expect(out.hookSpecificOutput.additionalContext).toContain("等待决定");
+    });
+  });
+
+  test("does not inject without a warning", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
+    const out = await runHook(promptsubmit, dir, T0, promptEvent("fresh"));
     expect(out.continue).toBe(true);
     expect(out.hookSpecificOutput).toBeUndefined();
   });
 
-  test("still injects the block after SessionStart already delivered the earlier warning", () => {
+  test("observe mode records the warning but never injects into the agent", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 3_500_000;
-    compact(dir, "session-1", [t0, t0 + 60_000, t0 + 120_000]);
+    const rows = refillRows(SESSION, [{ at: T0 }, { at: T0 + 60_000 }]);
 
-    const started = run(sessionstart, dir, t0 + 121_000, startEvent("session-1"));
-    expect(started.hookSpecificOutput.additionalContext).toContain("这次压缩已放行");
+    await withUsage(rows, async (url) => {
+      const env = {
+        COMPACTION_BREAKER_MAGPIE_URL: url,
+        COMPACTION_BREAKER_CODEX_MODE: "observe"
+      };
+      await compact(dir, SESSION, [T0, T0 + 60_000], env);
 
-    compact(dir, "session-1", [t0 + 180_000, t0 + 240_000]);
-    const out = run(promptsubmit, dir, t0 + 241_000, promptEvent("session-1"));
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput.additionalContext).toContain("已被中止");
-    expect(out.hookSpecificOutput.additionalContext).toContain("等待决定");
+      const out = await runHook(promptsubmit, dir, T0 + 61_000, promptEvent(), env);
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput).toBeUndefined();
+    });
   });
 
-  test("does not inject without a warning", () => {
+  test("advisory mode never claims a compaction was blocked", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const out = run(promptsubmit, dir, 4_000_000, promptEvent("fresh"));
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput).toBeUndefined();
+    const rows = refillRows(SESSION, [
+      { at: T0 },
+      { at: T0 + 60_000 },
+      { at: T0 + 120_000 }
+    ]);
+
+    await withUsage(rows, async (url) => {
+      const env = {
+        COMPACTION_BREAKER_MAGPIE_URL: url,
+        COMPACTION_BREAKER_CODEX_MODE: "advisory"
+      };
+      const results = await compact(dir, SESSION, [T0, T0 + 60_000, T0 + 120_000], env);
+      expect(results[2].continue).toBe(true);
+
+      const out = await runHook(promptsubmit, dir, T0 + 121_000, promptEvent(), env);
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput.additionalContext).not.toContain("已被中止");
+    });
   });
 
-  test("observe mode records the warning but never injects into the agent", () => {
+  test("a malformed payload fails open", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 5_000_000;
-    const env = { COMPACTION_BREAKER_CODEX_MODE: "observe" };
-    compact(dir, "session-1", [t0, t0 + 60_000, t0 + 120_000], env);
-
-    const out = run(promptsubmit, dir, t0 + 121_000, promptEvent("session-1"), env);
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput).toBeUndefined();
-  });
-
-  test("advisory mode never claims a compaction was blocked", () => {
-    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const t0 = 5_500_000;
-    const env = { COMPACTION_BREAKER_CODEX_MODE: "advisory" };
-    const results = compact(
-      dir,
-      "session-1",
-      [t0, t0 + 60_000, t0 + 120_000, t0 + 180_000, t0 + 240_000],
-      env
-    );
-    expect(results[4].continue).toBe(true);
-
-    const out = run(promptsubmit, dir, t0 + 241_000, promptEvent("session-1"), env);
-    expect(out.continue).toBe(true);
-    expect(out.hookSpecificOutput.additionalContext).not.toContain("已被中止");
-  });
-
-  test("a malformed payload fails open", () => {
-    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
-    const out = run(promptsubmit, dir, 6_000_000, "{not json");
+    const out = await runHook(promptsubmit, dir, T0, "{not json");
     expect(out).toEqual({ continue: true });
   });
 });

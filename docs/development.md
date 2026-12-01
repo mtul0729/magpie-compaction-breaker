@@ -28,4 +28,4 @@ bun test
 
 ## 测试覆盖
 
-测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行，以及 Codex `PreCompact` hook 的手动压缩排除、窗口计数、第 3 次警告、第 5 次中止、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入；`UserPromptSubmit` 在警告后、压缩被中止后的兜底注入、与 `SessionStart` 去重、observe 和失败放行。
+测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行；Codex `PreCompact` hook 的手动压缩排除、窗口计数、低产出压缩的两次警告/中止序列、被中止的尝试不作为下一次基线、单次大读取不阻断、压缩释放不足、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入；`UserPromptSubmit` 在警告后、压缩被中止后的兜底注入、与 `SessionStart` 去重、observe 和失败放行。

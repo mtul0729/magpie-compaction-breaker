@@ -4,19 +4,19 @@
 
 默认分两阶段处理：
 
-- 第 3 次快速压缩：写 warning checkpoint、注入收敛提示，这次压缩放行；
-- 第 5 次：拒绝一次压缩请求，把控制权交回用户；
+- 网关插件：第 3 次快速压缩写 warning checkpoint、注入收敛提示；第 5 次拒绝一次压缩请求；
+- Codex hooks：第一次“低产出压缩”只警告；下一次仍低产出，且同一 10 分钟窗口内已有至少 3 次自动压缩时，中止一次；
 - 同一触发窗口最多拒绝一次，之后进入冷却；
 - 任何异常都放行，不阻断正常会话。
 
-它不计算 token，也不改写对话内容。它识别各 agent 发出的压缩专用提示词和 Codex 的 `compaction_trigger`；可选安装 Codex hooks，在压缩真正开始前介入。
+网关插件识别各 agent 发出的压缩专用提示词，不读取对话内容。Codex hooks 则读取 magpie 的 usage ledger，判断一次压缩是否买到了足够的新工作：上次压缩释放了多少空间、这次重建了工作窗口的多大比例、跨了多少个请求。两者都不改写对话内容。
 
 ## 两层拦截
 
 | 层 | 作用 | 生效点 |
 | --- | --- | --- |
 | magpie 网关插件 | 识别压缩提示词，计数，写 checkpoint；第 3 次警告，第 5 次返回一次 `409` | 压缩请求经过 magpie 时 |
-| Codex hooks | `PreCompact` 在压缩前拿到 `trigger`，第 3 次警告，第 5 次中止一次；`SessionStart` 和 `UserPromptSubmit` 负责把 checkpoint 指令真正送进模型上下文 | Codex 压缩前、压缩后，以及下一次用户消息 |
+| Codex hooks | `PreCompact` 在压缩前拿到 `trigger`，用 usage ledger 判断低产出压缩：第一次警告，第二次且窗口内至少 3 次自动压缩时中止一次；`SessionStart` 和 `UserPromptSubmit` 负责把 checkpoint 指令真正送进模型上下文 | Codex 压缩前、压缩后，以及下一次用户消息 |
 
 两层分开安装、分开生效。只装网关插件时，Codex 的 `enforce` 没有拦截点，会退化为事后观测；两层都装才会在 Codex 压缩前警告并中止。原因见 [工作原理](docs/how-it-works.md)。
 
@@ -75,7 +75,7 @@ checkpoint 要求的是另外两个注入点：
 - `SessionStart(compact)`：压缩成功完成后，在下一次 turn 开始时注入收敛指令；
 - `UserPromptSubmit`：每次用户发消息时检查同一个 warning 状态。压缩被中止、没有产生
   `SessionStart(compact)` 时，由它在下一轮兜底注入；warning 和 block 各自只注入一次，
-  所以第 3 次警告注入过，不会挡住第 5 次阻断原因的注入。
+  早先的警告不会挡住后面阻断原因的注入。
 
 新增或修改 hook 后，已经在运行的 Codex 不会热加载，必须退出并重新启动一次，并在 hooks
 审查里信任新条目。`UserPromptSubmit` 解决的是 hook 已加载后“压缩被中止、没有
@@ -92,7 +92,7 @@ checkpoint 要求的是另外两个注入点：
 
 ## 风险
 
-默认是 `enforce`。它不是第一次越线就硬停：网关侧第 3 次只警告、第 5 次才 `409` 一次；Codex 侧第 3 次警告并注入收敛指令，同一窗口到第 5 次才中止。`maxRejects=1` 把实际影响限制在一次。即使压缩被中止，下一次用户消息也会通过 `UserPromptSubmit` 把拦截原因和 checkpoint 路径送进模型。
+默认是 `enforce`。它不是第一次越线就硬停：网关侧第 3 次只警告、第 5 次才 `409` 一次；Codex 侧第一次低产出压缩只警告并注入收敛指令，下一次仍低产出且窗口内至少 3 次自动压缩时才中止。`maxRejects=1` 把实际影响限制在一次。即使压缩被中止，下一次用户消息也会通过 `UserPromptSubmit` 把拦截原因和 checkpoint 路径送进模型。
 
 第一次使用建议先切到 `observe`，看 `breaker status` 的记录符合预期后再收紧。误伤时先回 `observe` 收集记录。完整说明见 [配置](docs/configuration.md#风险判断)。
 

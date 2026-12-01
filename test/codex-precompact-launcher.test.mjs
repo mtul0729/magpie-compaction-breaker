@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,13 @@ const launcher = fileURLToPath(new URL("../bin/codex-precompact.cmd", import.met
 function run(payload, env = {}) {
   const result = spawnSync("/bin/sh", [launcher], {
     input: JSON.stringify(payload),
-    env: { ...process.env, HOME: scratch(), ...env },
+    env: {
+      ...process.env,
+      HOME: scratch(),
+      COMPACTION_BREAKER_MAGPIE_URL: "http://127.0.0.1:1",
+      COMPACTION_BREAKER_USAGE_TIMEOUT_MS: "100",
+      ...env
+    },
     encoding: "utf8"
   });
   expect(result.status).toBe(0);
@@ -33,6 +39,13 @@ function scratch() {
   return mkdtempSync(join(tmpdir(), "compaction-breaker-launcher-"));
 }
 
+function stateOf(configDir, session) {
+  const state = JSON.parse(
+    readFileSync(join(configDir, "magpie", "compaction-breaker", "state.json"), "utf8")
+  );
+  return state.sessions[`precompact:${session}`];
+}
+
 describe("codex-precompact launcher", () => {
   test("runs the breaker with the runtime that is on PATH", () => {
     const home = scratch();
@@ -41,7 +54,8 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(true);
-    expect(run(event("launcher-bun"), env).continue).toBe(false);
+    expect(run(event("launcher-bun"), env).continue).toBe(true);
+    expect(stateOf(home, "launcher-bun").compactionTimes).toHaveLength(5);
   });
 
   test("uses magpie's own Bun before anything on PATH", () => {
@@ -57,7 +71,8 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-magpie"), env).continue).toBe(true);
     expect(run(event("launcher-magpie"), env).continue).toBe(true);
     expect(run(event("launcher-magpie"), env).continue).toBe(true);
-    expect(run(event("launcher-magpie"), env).continue).toBe(false);
+    expect(run(event("launcher-magpie"), env).continue).toBe(true);
+    expect(stateOf(home, "launcher-magpie").compactionTimes).toHaveLength(5);
   });
 
   test("follows magpie's current Bun version", () => {
@@ -78,7 +93,8 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(true);
-    expect(run(event("launcher-current"), env).continue).toBe(false);
+    expect(run(event("launcher-current"), env).continue).toBe(true);
+    expect(stateOf(env.XDG_CONFIG_HOME, "launcher-current").compactionTimes).toHaveLength(5);
   });
 
   test("uses magpie's Bun under bun/musl on a musl Linux", () => {
@@ -94,7 +110,8 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-musl"), env).continue).toBe(true);
     expect(run(event("launcher-musl"), env).continue).toBe(true);
     expect(run(event("launcher-musl"), env).continue).toBe(true);
-    expect(run(event("launcher-musl"), env).continue).toBe(false);
+    expect(run(event("launcher-musl"), env).continue).toBe(true);
+    expect(stateOf(home, "launcher-musl").compactionTimes).toHaveLength(5);
   });
 
   test("lets COMPACTION_BREAKER_BUN override everything", () => {
@@ -114,7 +131,8 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-override"), env).continue).toBe(true);
     expect(run(event("launcher-override"), env).continue).toBe(true);
     expect(run(event("launcher-override"), env).continue).toBe(true);
-    expect(run(event("launcher-override"), env).continue).toBe(false);
+    expect(run(event("launcher-override"), env).continue).toBe(true);
+    expect(stateOf(home, "launcher-override").compactionTimes).toHaveLength(5);
   });
 
   test("falls back to node when bun is missing", () => {
