@@ -266,7 +266,7 @@ attemptTimes.length >= frequencyThreshold
 - 真正进入模型上下文的是 `SessionStart(compact)` 或 `UserPromptSubmit` 注入的 `additionalContext`；
 - `observe` 只写状态和 checkpoint，不注入；`advisory` 注入警告但永不阻断；`enforce` 注入警告，并在条件满足时阻断。
 
-当前警告文案由确定性模板生成，保证数字、路径和动作可复算。LLM 辅助改写警告的边界见 [RFC：LLM 辅助 review 与 explain](rfc/0001-llm-review-and-explain.md)。
+当前警告文案由确定性模板生成，保证数字、路径和动作可复算。外部 agent 改写警告的边界见 [RFC：离线 review 与外部 agent 分析接口](rfc/0001-review-and-explain-interface.md)。
 
 ## 从越线到干预：状态机
 
