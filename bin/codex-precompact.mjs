@@ -11,8 +11,10 @@ import {
 
 const DEFAULTS = {
   mode: "enforce",
-  threshold: 3,
+  warnThreshold: 3,
+  blockThreshold: 5,
   windowMinutes: 10,
+  warnGraceMinutes: 10,
   cooldownMinutes: 30,
   maxRejects: 1
 };
@@ -26,10 +28,17 @@ function numberFromEnv(name, fallback, min) {
 }
 
 function options() {
+  const warnThreshold = Math.max(2, numberFromEnv("COMPACTION_BREAKER_WARN_THRESHOLD", DEFAULTS.warnThreshold, 2));
+  const blockThreshold = Math.max(
+    warnThreshold,
+    numberFromEnv("COMPACTION_BREAKER_BLOCK_THRESHOLD", DEFAULTS.blockThreshold, 2)
+  );
   return {
     mode: String(process.env.COMPACTION_BREAKER_CODEX_MODE || DEFAULTS.mode).toLowerCase(),
-    threshold: Math.max(2, numberFromEnv("COMPACTION_BREAKER_THRESHOLD", DEFAULTS.threshold, 2)),
+    warnThreshold,
+    blockThreshold,
     windowMinutes: numberFromEnv("COMPACTION_BREAKER_WINDOW_MINUTES", DEFAULTS.windowMinutes, 1),
+    warnGraceMinutes: numberFromEnv("COMPACTION_BREAKER_WARN_GRACE_MINUTES", DEFAULTS.warnGraceMinutes, 0),
     cooldownMinutes: numberFromEnv("COMPACTION_BREAKER_COOLDOWN_MINUTES", DEFAULTS.cooldownMinutes, 0),
     maxRejects: numberFromEnv("COMPACTION_BREAKER_MAX_REJECTS", DEFAULTS.maxRejects, 0),
     dataDir: process.env.COMPACTION_BREAKER_DATA_DIR || ""
@@ -47,11 +56,19 @@ function emit(result) {
 
 function sessionFor(state, key, now) {
   const existing = state.sessions[key];
-  if (existing && typeof existing === "object") return existing;
+  if (existing && typeof existing === "object") {
+    if (!Number.isFinite(existing.warnedAt)) existing.warnedAt = 0;
+    if (!Number.isFinite(existing.warnCount)) existing.warnCount = 0;
+    if (!Number.isFinite(existing.warnInjectedAt)) existing.warnInjectedAt = 0;
+    return existing;
+  }
   return {
     createdAt: now,
     lastSeenAt: now,
     compactionTimes: [],
+    warnedAt: 0,
+    warnCount: 0,
+    warnInjectedAt: 0,
     tripUntil: 0,
     tripCount: 0,
     rejects: 0,
@@ -59,13 +76,25 @@ function sessionFor(state, key, now) {
   };
 }
 
+function warningMessage(times, options, checkpoint) {
+  const minutes = options.windowMinutes;
+  return [
+    `compaction-breaker: ${times.length} automatic compactions within ${minutes} minutes.`,
+    "This is a warning, not a block.",
+    `A checkpoint was written to ${checkpoint}.`,
+    `The next automatic compaction is allowed. If this window reaches ${options.blockThreshold} compactions, the following one will be stopped.`,
+    "Converge now: fill in the checkpoint, stop re-reading whole files, and reduce large command output."
+  ].join(" ");
+}
+
 function stopReason(times, options, checkpoint) {
   const minutes = options.windowMinutes;
   return [
     `compaction-breaker: ${times.length} automatic compactions within ${minutes} minutes for this session.`,
+    `A warning was already issued at ${options.warnThreshold} compactions; the session did not recover.`,
     `A checkpoint was written to ${checkpoint}.`,
     "Fill it in (current goal, verified work, ruled-out directions, next step, files not to re-read), then resume.",
-    "The next automatic compaction in this window is allowed."
+    "The next automatic compaction in this session is allowed after the cooldown."
   ].join(" ");
 }
 
@@ -88,6 +117,16 @@ function decide(payload) {
   if (session.tripUntil && now >= session.tripUntil) {
     session.tripUntil = 0;
     session.rejects = 0;
+    session.warnedAt = 0;
+    session.warnCount = 0;
+    session.warnInjectedAt = 0;
+  }
+
+  const graceMs = optionsNow.warnGraceMinutes * 60 * 1000;
+  if (session.warnedAt && now - session.warnedAt > graceMs) {
+    session.warnedAt = 0;
+    session.warnCount = 0;
+    session.warnInjectedAt = 0;
   }
 
   const windowMs = optionsNow.windowMinutes * 60 * 1000;
@@ -97,7 +136,9 @@ function decide(payload) {
   times.push(now);
   session.compactionTimes = times;
 
-  if (times.length >= optionsNow.threshold && !session.tripUntil) {
+  let warned = false;
+
+  if (!session.tripUntil && session.warnedAt && times.length >= optionsNow.blockThreshold) {
     session.tripUntil = now + optionsNow.cooldownMinutes * 60 * 1000;
     session.tripCount = (session.tripCount || 0) + 1;
     session.rejects = 0;
@@ -109,17 +150,43 @@ function decide(payload) {
       cwd: payload.cwd || "",
       fastStreak: times.length,
       tripCount: session.tripCount,
-      reason: "precompact-auto"
+      reason: "precompact-auto",
+      stage: "blocked"
     });
     appendEvent(dir, {
       at: new Date(now).toISOString(),
-      event: "codex-precompact-trip",
+      event: "codex-precompact-block",
       agent: "codex",
       session: sessionId,
       fastStreak: times.length,
       tripCount: session.tripCount,
       checkpoint: session.lastCheckpoint
     });
+  } else if (!session.tripUntil && !session.warnedAt && times.length >= optionsNow.warnThreshold) {
+    session.warnedAt = now;
+    session.warnCount = times.length;
+    session.warnInjectedAt = 0;
+    session.lastCheckpoint = writeCheckpoint(dir, {
+      now,
+      agent: "codex",
+      session: sessionId,
+      model: payload.model || "",
+      cwd: payload.cwd || "",
+      fastStreak: times.length,
+      tripCount: session.tripCount,
+      reason: "precompact-auto",
+      stage: "warning"
+    });
+    appendEvent(dir, {
+      at: new Date(now).toISOString(),
+      event: "codex-precompact-warn",
+      agent: "codex",
+      session: sessionId,
+      fastStreak: times.length,
+      tripCount: session.tripCount,
+      checkpoint: session.lastCheckpoint
+    });
+    warned = true;
   }
 
   let blocked = false;
@@ -129,8 +196,9 @@ function decide(payload) {
   }
 
   saveState(dir, state);
-  if (!blocked) return { continue: true };
-  return { continue: false, stopReason: stopReason(times, optionsNow, session.lastCheckpoint) };
+  if (blocked) return { continue: false, stopReason: stopReason(times, optionsNow, session.lastCheckpoint) };
+  if (warned) return { continue: true, systemMessage: warningMessage(times, optionsNow, session.lastCheckpoint) };
+  return { continue: true };
 }
 
 try {

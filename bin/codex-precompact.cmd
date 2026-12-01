@@ -7,6 +7,7 @@ rem the shell half below is skipped as unknown batch commands.
 rem Runtime order: COMPACTION_BREAKER_BUN, magpie's own Bun, bun.exe, node.exe.
 setlocal
 set "EXE=%~dp0codex-precompact.mjs"
+if /I "%COMPACTION_BREAKER_EVENT%"=="sessionstart" set "EXE=%~dp0codex-sessionstart.mjs"
 set "RT="
 
 if defined COMPACTION_BREAKER_BUN if exist "%COMPACTION_BREAKER_BUN%" set "RT=%COMPACTION_BREAKER_BUN%"
@@ -68,6 +69,10 @@ BATCH
 # Runtime order: COMPACTION_BREAKER_BUN, magpie's own Bun (the one it
 # downloaded to run plugins), bun on PATH, node on PATH, allow compaction.
 set -u
+case ${COMPACTION_BREAKER_EVENT:-precompact} in
+  sessionstart) script_name=codex-sessionstart.mjs ;;
+  *) script_name=codex-precompact.mjs ;;
+esac
 
 case $0 in
   */*) script=$0 ;;
@@ -128,7 +133,7 @@ if [ -z "$runtime" ]; then
   fi
 fi
 
-out=$("$runtime" "$dir/codex-precompact.mjs" 2>/dev/null)
+out=$("$runtime" "$dir/$script_name" 2>/dev/null)
 if [ -n "$out" ]; then
   printf '%s\n' "$out"
 else

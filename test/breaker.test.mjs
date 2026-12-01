@@ -54,7 +54,7 @@ describe("breaker state machine", () => {
     expect(result.tripped).toBe(true);
     expect(result.session.fastStreak).toBe(3);
     expect(existsSync(result.session.lastCheckpoint)).toBe(true);
-    expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain("Compaction breaker tripped");
+    expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain("Compaction breaker blocked");
     expect(systemText(third)).toContain("[compaction-breaker]");
   });
 

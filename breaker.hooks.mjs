@@ -164,6 +164,7 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
         fastStreak: session.fastStreak,
         tripCount: session.tripCount,
         reason,
+        stage: "blocked",
         captureQuery: options.captureQuery,
         query: ctx.query || ""
       });

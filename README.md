@@ -13,7 +13,7 @@
 | 层 | 管什么 | 什么时候生效 |
 | --- | --- | --- |
 | magpie 网关插件 | 识别各 agent 的压缩提示词，计数、写 checkpoint，并对 `/v1/messages` 类请求返回一次 409 | 压缩请求经过 magpie 的 hook/middleware 时 |
-| Codex `PreCompact` hook | 在 Codex 真正压缩前拿到 `trigger`，可以直接中止这次压缩 | Codex 本地或远程压缩开始前 |
+| Codex `PreCompact` hook | 在 Codex 真正压缩前拿到 `trigger`，可以先警告，必要时中止这次压缩 | Codex 本地或远程压缩开始前 |
 
 Codex 的 `compaction_trigger` 在 magpie 内部就被接管了（`codexCompact`），不会经过网关 hook 或 middleware。所以只装网关插件时：
 
@@ -37,15 +37,29 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codex-sessionstart.cmd\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
 ```
 
-这个 hook 的行为：
+这两个 hook 配合，先警告、再兜底阻断：
 
 - 只看 `trigger === "auto"`；手动 `/compact` 永远不计数、不拦截；
-- 同一 `session_id` 在 10 分钟内第 3 次自动压缩时，写 checkpoint 并输出 `{"continue":false,"stopReason":"…"}`，Codex 会中止这次压缩；
+- 同一 `session_id` 在 10 分钟内第 3 次自动压缩时，只写 warning checkpoint，输出 `{"continue":true,"systemMessage":"…"}`，这次压缩照常放行；
+- 压缩完成后，Codex 触发 `SessionStart`（`source=compact`）；`bin/codex-sessionstart.cmd` 把一段收敛指令注入模型上下文：不要整文件重读、先填 checkpoint、减少大段输出、遇到决策点停下来问人；
+- 如果警告后没有恢复，同一窗口内第 5 次自动压缩才输出 `{"continue":false,"stopReason":"…"}`，真正中止；
 - 同一触发窗口只拦一次（`maxRejects=1`），之后 30 分钟冷却期内自动压缩放行，避免把会话永久卡死；
 - 任何输入或状态异常都输出 `{"continue":true}`，失败时放行；
 - 状态写进与网关插件相同的目录，key 带 `precompact:` 前缀，`bun bin/breaker.mjs status` 和 `reset` 都能看到。
@@ -61,6 +75,8 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
 第 5 步意味着没装任何 JS 运行时的机器不会因为 hook 报错弄坏会话，代价是这一层拦截静默失效，只剩 magpie 网关那层的观测。便携版 magpie（数据目录在可执行文件旁边）或自定义缓存目录不在上面的位置时，用 `COMPACTION_BREAKER_BUN` 指到实际的 bun 二进制即可。
 
 覆盖的平台就是 magpie 支持的平台：macOS、Windows、Linux（含 musl/Alpine）、Docker 和 Termux。Codex 在 Windows 上用 `cmd.exe /C` 跑 hook，在其它系统上用 `$SHELL -lc`，同一个文件两半各管一边，不需要你改命令。
+
+`SessionStart` 的 `codex-sessionstart.cmd` 是一个薄包装：设置 `COMPACTION_BREAKER_EVENT=sessionstart` 后复用同一个启动器，运行时查找逻辑只维护一份。
 
 ## 为什么需要
 
@@ -85,8 +101,9 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
 2. 切到 **资源库 → Claude 插件**，在 **查找插件** 的输入框里填 `mtul0729/magpie-compaction-breaker`
    （这个框认 `owner/repo` 或 git 地址，不认 `github:` 前缀），点 **查找插件**；
    勾选找到的 `magpie-compaction-breaker`，在下面 `for` 的 agent 里勾上 Codex，点 **安装**。
-   这一步把 `PreCompact` 条目写进 `~/.codex/hooks.json`。
-3. 下次启动 Codex 时，hooks 审查里会多出一条 `PreCompact`（matcher 为 `auto`）。信任它才会执行；
+   这一步把 `PreCompact` 和 `SessionStart` 条目写进 `~/.codex/hooks.json`。
+3. 下次启动 Codex 时，hooks 审查里会多出 `PreCompact`（matcher 为 `auto`）和
+   `SessionStart`（matcher 为 `compact`）两条。信任它们才会执行；
    命令不变时，信任一直有效。这一步只能由人做，agent 替不了。
 
 想先只观察，不想被拦：装完后在 **插件 → 已安装 → 选项** 里把 `mode` 改成 `observe`，
@@ -117,7 +134,7 @@ magpie plugin list | grep compaction-breaker
 magpie library plugin list
 ```
 
-第二条应显示 `magpie-compaction-breaker 1 hook → codex`。然后把「下次启动 Codex 时信任 hooks 审查里的 `PreCompact`」转告用户——这一步 agent 做不了。
+第二条应显示 `magpie-compaction-breaker 2 hooks → codex`。然后把「下次启动 Codex 时信任 hooks 审查里的 `PreCompact` 和 `SessionStart`」转告用户——这一步 agent 做不了。
 
 ### 安装细节
 
@@ -137,7 +154,7 @@ magpie library plugin update magpie-compaction-breaker
 
 | 模式 | 行为 | 风险 |
 | --- | --- | --- |
-| `enforce`（默认） | 网关侧给该次压缩请求打标记，middleware 返回一次 `409`；Codex 侧由 `PreCompact` hook 返回一次 `continue:false` | 中；agent 会看到一次错误，需要人恢复或让它带着 checkpoint 重试 |
+| `enforce`（默认） | 网关侧给该次压缩请求打标记，middleware 返回一次 `409`；Codex 侧第 3 次自动压缩只警告并注入收敛指令，第 5 次才返回一次 `continue:false` | 中；agent 会看到一次错误，需要人恢复或让它带着 checkpoint 重试 |
 | `advisory` | 触发后在本会话后续请求的系统提示前注入一段“停下来写 checkpoint”的警告，不拒绝请求 | 低；会改系统提示，可能影响 prompt cache 并增加少量 token |
 | `observe` | 只记录状态；达到阈值时写 checkpoint 和事件日志，不改请求 | 接近零；只多一次本地读写 |
 
@@ -172,8 +189,10 @@ Codex `PreCompact` hook 不经过 magpie，读不到上面的 `magpie plugin opt
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
-| `COMPACTION_BREAKER_CODEX_MODE` | `enforce` | `enforce` / `observe` / `off`；`observe` 只写 checkpoint，不中止压缩 |
-| `COMPACTION_BREAKER_THRESHOLD` | `3` | 窗口内第几次自动压缩触发；最小为 2 |
+| `COMPACTION_BREAKER_CODEX_MODE` | `enforce` | `enforce` / `observe` / `off`；`observe` 只写 checkpoint，不中止也不注入 |
+| `COMPACTION_BREAKER_WARN_THRESHOLD` | `3` | 窗口内第几次自动压缩发出警告并放行；最小为 2 |
+| `COMPACTION_BREAKER_BLOCK_THRESHOLD` | `5` | 警告后，窗口内第几次自动压缩真正中止；不得小于警告线 |
+| `COMPACTION_BREAKER_WARN_GRACE_MINUTES` | `10` | 警告的有效期；超过后没有再次越线就清除警告状态 |
 | `COMPACTION_BREAKER_WINDOW_MINUTES` | `10` | 计数窗口 |
 | `COMPACTION_BREAKER_COOLDOWN_MINUTES` | `30` | 触发后多久内不再重复拦截 |
 | `COMPACTION_BREAKER_MAX_REJECTS` | `1` | 一个触发窗口最多中止几次压缩 |
@@ -249,7 +268,7 @@ rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/compaction-breaker"
 
 ## 风险判断
 
-“写个插件做熔断，风险很低”只对 `observe` 成立。`advisory` 的风险主要是 prompt cache 失效和额外 token；`enforce` 会真实地拒绝一次压缩请求，agent 可能把它显示成错误，直到你恢复或 `maxRejects` 放行。默认是 `enforce`，但阈值（3 次自动压缩）和 `maxRejects=1` 把影响限制在一个窗口内；如果误伤，先切到 `observe` 收集记录。只装网关插件时，Codex 的 `enforce` 没有拦截点，实际效果等同于 `advisory`；装了 `PreCompact` hook 后才会真正中止一次自动压缩。
+“写个插件做熔断，风险很低”只对 `observe` 成立。`advisory` 的风险主要是 prompt cache 失效和额外 token；`enforce` 会真实地拒绝一次压缩请求，agent 可能把它显示成错误，直到你恢复或 `maxRejects` 放行。默认是 `enforce`，但 Codex 侧现在不是第一次越线就硬停：第 3 次只警告并放行，`SessionStart` 把收敛指令注入 agent；同一窗口到第 5 次才中止，且 `maxRejects=1` 把影响限制在一次。如果误伤，先切到 `observe` 收集记录。只装网关插件时，Codex 的 `enforce` 没有拦截点，实际效果等同于 `advisory`；装了 `PreCompact` + `SessionStart` hook 后才会先警告、再中止一次自动压缩。
 
 ## 开发
 
@@ -259,7 +278,7 @@ cd magpie-compaction-breaker
 bun test
 ```
 
-测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行，以及 Codex `PreCompact` hook 的手动压缩排除、窗口计数、单次中止、冷却放行、observe 和失败放行。
+测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行，以及 Codex `PreCompact` hook 的手动压缩排除、窗口计数、第 3 次警告、第 5 次中止、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入。
 
 ## 许可证
 

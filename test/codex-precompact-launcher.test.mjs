@@ -39,6 +39,8 @@ describe("codex-precompact launcher", () => {
     const env = { XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, COMPACTION_BREAKER_NOW: String(NOW) };
     expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(true);
+    expect(run(event("launcher-bun"), env).continue).toBe(true);
+    expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(false);
   });
 
@@ -51,6 +53,8 @@ describe("codex-precompact launcher", () => {
       XDG_CACHE_HOME: home,
       COMPACTION_BREAKER_NOW: String(NOW)
     };
+    expect(run(event("launcher-magpie"), env).continue).toBe(true);
+    expect(run(event("launcher-magpie"), env).continue).toBe(true);
     expect(run(event("launcher-magpie"), env).continue).toBe(true);
     expect(run(event("launcher-magpie"), env).continue).toBe(true);
     expect(run(event("launcher-magpie"), env).continue).toBe(false);
@@ -72,6 +76,8 @@ describe("codex-precompact launcher", () => {
     };
     expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(true);
+    expect(run(event("launcher-current"), env).continue).toBe(true);
+    expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(false);
   });
 
@@ -84,6 +90,8 @@ describe("codex-precompact launcher", () => {
       XDG_CACHE_HOME: home,
       COMPACTION_BREAKER_NOW: String(NOW)
     };
+    expect(run(event("launcher-musl"), env).continue).toBe(true);
+    expect(run(event("launcher-musl"), env).continue).toBe(true);
     expect(run(event("launcher-musl"), env).continue).toBe(true);
     expect(run(event("launcher-musl"), env).continue).toBe(true);
     expect(run(event("launcher-musl"), env).continue).toBe(false);
@@ -102,6 +110,8 @@ describe("codex-precompact launcher", () => {
       COMPACTION_BREAKER_BUN: override,
       COMPACTION_BREAKER_NOW: String(NOW)
     };
+    expect(run(event("launcher-override"), env).continue).toBe(true);
+    expect(run(event("launcher-override"), env).continue).toBe(true);
     expect(run(event("launcher-override"), env).continue).toBe(true);
     expect(run(event("launcher-override"), env).continue).toBe(true);
     expect(run(event("launcher-override"), env).continue).toBe(false);
