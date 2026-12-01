@@ -1,0 +1,48 @@
+{
+  "name": "magpie-compaction-breaker",
+  "version": "0.1.0",
+  "description": "magpie gateway plugin: detect compaction thrashing, write a checkpoint, and optionally stop the next compaction",
+  "type": "module",
+  "private": true,
+  "keywords": [
+    "magpie",
+    "magpie-hooks",
+    "magpie-middleware",
+    "compaction",
+    "context"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mtul0729/magpie-compaction-breaker.git"
+  },
+  "homepage": "https://github.com/mtul0729/magpie-compaction-breaker#readme",
+  "bugs": {
+    "url": "https://github.com/mtul0729/magpie-compaction-breaker/issues"
+  },
+  "bin": {
+    "magpie-compaction-breaker": "./bin/breaker.mjs"
+  },
+  "files": [
+    "breaker.hooks.mjs",
+    "breaker.middleware.js",
+    "lib/",
+    "bin/",
+    "README.md"
+  ],
+  "magpie": {
+    "hooks": "./breaker.hooks.mjs",
+    "middleware": "./breaker.middleware.js",
+    "options": {
+      "mode": "observe",
+      "threshold": 3,
+      "minSecondsBetween": 120,
+      "fastWindowMinutes": 10,
+      "minNormalTurns": 1,
+      "cooldownMinutes": 30,
+      "maxRejects": 1,
+      "rejectStatus": 409,
+      "detectCompactionItems": true,
+      "patterns": []
+    }
+  }
+}
