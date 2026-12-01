@@ -88,6 +88,7 @@ checkpoint 要求的是另外两个注入点：
 | [安装、更新与回滚](docs/install.md) | 界面与 CLI 安装、两层分别怎么更新、试装隔离、运行环境、回滚 |
 | [工作原理](docs/how-it-works.md) | 为什么需要、两层拦截、Codex 压缩路径、状态机、检测范围、会话归并 |
 | [干预判据设计](docs/intervention-criteria.md) | Codex 低产出压缩的警告/阻断判据、指标、状态机、失败边界与校准方法 |
+| [RFC：LLM 辅助 review 与 explain](docs/rfc/0001-llm-review-and-explain.md) | 离线复盘与可选警告改写；LLM 不参与阻断判定 |
 | [配置](docs/configuration.md) | 模式、网关参数、Codex 环境变量、状态与 checkpoint、风险判断 |
 | [开发](docs/development.md) | 测试命令、覆盖范围、代码结构 |
 
