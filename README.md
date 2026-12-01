@@ -4,6 +4,8 @@
 
 它不计算 token，也不改写对话内容。它识别 agent 发出的压缩专用提示词（Claude Code、Codex、OpenCode、Pi、Gemini CLI、Qwen Code、Minis、Kimi Code、Alma、DeepSeek Harness），以及 Codex 的 `compaction_trigger`。
 
+人：往下看「给人类：在 magpie 界面里点」。agent：直接跳到「给 agent：命令行安装」。
+
 ## 两层拦截
 
 这个仓库有两层，分开安装、分开生效：
@@ -65,24 +67,53 @@ Windows 上没有 `sh` 时，把 `~/.codex/hooks.json` 里的命令改成 `bun <
 
 ## 安装
 
-网关插件和 Codex hook 是两条安装命令：
+两条路线装的是同两样东西，任选其一。网关插件和 Codex hook 是分开的两层，只装网关插件时，Codex 的 `enforce` 没有拦截点（原因见上一节）。
+
+### 给人类：在 magpie 界面里点
+
+1. 打开 magpie 窗口的 **插件** 页，滚到底部 **已有想装的？**，填入
+   `github:mtul0729/magpie-compaction-breaker`（本地目录或 git 地址也行），按 **安装**。
+   装好后确认这一行是开着的。这是网关插件。
+2. 切到 **资源库 → Claude 插件**，在 **查找插件** 的输入框里填 `mtul0729/magpie-compaction-breaker`
+   （这个框认 `owner/repo` 或 git 地址，不认 `github:` 前缀），点 **查找插件**；
+   勾选找到的 `magpie-compaction-breaker`，在下面 `for` 的 agent 里勾上 Codex，点 **安装**。
+   这一步把 `PreCompact` 条目写进 `~/.codex/hooks.json`。
+3. 下次启动 Codex 时，hooks 审查里会多出一条 `PreCompact`（matcher 为 `auto`）。信任它才会执行；
+   命令不变时，信任一直有效。这一步只能由人做，agent 替不了。
+
+想先只观察，不想被拦：装完后在 **插件 → 已安装 → 选项** 里把 `mode` 改成 `observe`，
+看 `breaker status` 的记录符合预期，再改回 `enforce`。
+
+### 给 agent：命令行安装
+
+如果你是被派来安装的 agent：下面就是完整安装，不需要人等界面。
 
 ```bash
 git clone https://github.com/mtul0729/magpie-compaction-breaker.git
 cd magpie-compaction-breaker
-magpie plugin add "$PWD"
-magpie plugin on magpie-compaction-breaker
+magpie plugin add "$PWD" && magpie plugin on magpie-compaction-breaker
 magpie library plugin import "$PWD" agents=codex
 ```
 
-第一条 `plugin add` 安装网关插件；第二条 `library plugin import` 把插件自带的 Codex 清单导入 library，并把 `PreCompact` 条目写进 `~/.codex/hooks.json`。`agents=codex` 表示这个 hook 只给 Codex。也可以用 GitHub 仓库：
+不 clone 也可以直接指向仓库：
 
 ```bash
 magpie plugin add github:mtul0729/magpie-compaction-breaker
-magpie library plugin import github:mtul0729/magpie-compaction-breaker agents=codex
+magpie library plugin import mtul0729/magpie-compaction-breaker agents=codex
 ```
 
-插件记录的是安装时的路径；移动目录后需要重新 `magpie plugin add`。`library plugin import` 会把文件复制到 magpie 的 library，更新用：
+装完自检，两条都应命中：
+
+```bash
+magpie plugin list | grep compaction-breaker
+magpie library plugin list
+```
+
+第二条应显示 `magpie-compaction-breaker 1 hook → codex`。然后把「下次启动 Codex 时信任 hooks 审查里的 `PreCompact`」转告用户——这一步 agent 做不了。
+
+### 安装细节
+
+`magpie plugin add` 记录的是安装时的路径，移动目录后要重新 add。`library plugin import` 会把文件复制进 magpie 的 library，更新用：
 
 ```bash
 magpie library plugin update magpie-compaction-breaker
@@ -90,7 +121,7 @@ magpie library plugin update magpie-compaction-breaker
 
 导入会保留 `~/.codex/hooks.json` 里用户已有的条目；`magpie library plugin rm magpie-compaction-breaker` 只移除 magpie 写进去的 `PreCompact` 条目。
 
-Codex 默认不执行 `hooks.json` 里没被信任过的条目。导入后第一次启动 Codex，会在 hooks review 里看到这条新的 `PreCompact`（matcher 为 `auto`）；确认并信任它，hook 才会运行。之后命令不变时信任保持有效。
+注意：`library plugin import` 直接改真实的 `~/.codex/hooks.json`，即使把 `XDG_CONFIG_HOME` 指到别处也一样。想隔离试装，事后要检查这个文件有没有多出来的条目。
 
 不写 options 时以 `enforce` 运行，但每个触发窗口最多只拒绝一次（`maxRejects=1`）。如果你想先确认不会误伤，可以显式设为 `observe` 跑一段时间，看 `breaker status` 里的记录符合预期后再恢复默认。
 
