@@ -42,7 +42,7 @@ magpie plugin options magpie-compaction-breaker \
 
 ### Codex 的“低产出压缩”怎么判定
 
-完整的判据设计、状态机和校准方法见 [阻断判据设计](blocking-criteria.md)。
+完整的警告/阻断判据、状态机和校准方法见 [干预判据设计](intervention-criteria.md)。
 
 Codex `PreCompact` 不靠提示词计数，而是读取 magpie usage ledger 中上一次压缩后的
 普通请求，围绕一个压缩周期计算：

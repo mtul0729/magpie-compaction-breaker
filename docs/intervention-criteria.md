@@ -1,19 +1,21 @@
-# 阻断判据设计：Codex 低产出压缩
+# 压缩干预判据设计：Codex 的警告与阻断
 
-本文只讨论 Codex `PreCompact` hook 的 token 判据。网关插件的“第 3 次警告、第 5 次拒绝”是另一套提示词计数判据，两者不要混用；区别见文末。
+本文讨论 Codex `PreCompact` hook 的 token 判据：什么时候放行、什么时候警告、警告必须说什么、什么时候阻断。网关插件的“第 3 次警告、第 5 次拒绝”是另一套提示词计数判据，两者不要混用；区别见文末。
 
 ## 目标与范围
 
-这套判据要回答的问题不是“这个会话是不是在抖动”，而是更具体的一件事：
+这套判据要回答的不是“这个会话是不是在抖动”，而是三个连续的问题：
 
-> 这一次自动压缩，值不值得继续放行？
+1. 这一次自动压缩是不是低产出？
+2. 如果是，应该只警告，还是阻断？
+3. 如果要警告，警告必须让 agent 知道什么、下一步做什么？
 
 它不是分类器，不输出“抖动概率”，也不试图判断所有上下文问题。它只识别一种可以机械复算的失败：压缩没有买到多少空间，随后又很快被重新填满；当这种低产出压缩连续发生时，才考虑阻断。
 
 设计目标按优先级排列：
 
 - **先判断压缩有没有买到空间**，再判断发生得频不频繁；
-- **多信号交叉**，任何单一信号都不足以独立阻断；
+- **多信号交叉**，任何单一信号都不足以独立升级干预；
 - **先警告、后可恢复**，agent 还有机会自己收敛；
 - **默认只真正阻断一次**，避免把会话永久卡死；
 - **失败开放**，宁可漏拦，不误伤正常流量；
@@ -58,6 +60,10 @@
 **为什么先警告再阻断？**
 
 警告是给 agent 的调整机会，不是单纯的提示。如果下一个周期恢复正常，`churnStreak` 和警告状态会清零；只有连续低产出、已经警告过，并且窗口内自动压缩频次达标，才中止一次。这样避免第一次误判就硬停。
+
+**警告是不是“还没到阻断”的过渡状态？**
+
+不是。警告是独立的干预级别，目标不是“先记一笔”，而是改变 agent 接下来的工作方式：停止整文件重读、先填 checkpoint、缩小搜索范围、遇到决策点停下来问人。阻断只是警告无效后的兜底。
 
 ## 一次压缩周期如何建模
 
@@ -195,7 +201,76 @@ suspicious = fast || stalled
 
 如果 `fast` 和 `stalled` 同时成立，归因为 `ineffective-compaction`，因为这是更根本的问题：换一种读法也解决不了“压缩没有释放空间”。
 
-## 从越线到阻断：状态机
+## 干预分级：何时警告，警告说什么
+
+判据的输出不是一个布尔值，而是三个干预等级：
+
+| 等级 | 含义 | 对 agent 的影响 |
+| --- | --- | --- |
+| 放行（none） | 没有足够证据认为这次压缩低产出 | 不写 checkpoint，不注入，不改变工作方式 |
+| 警告（warn） | 这次压缩低产出，但还不满足阻断条件 | 写 warning checkpoint，并在模型可见的位置注入收敛指令 |
+| 阻断（block） | 已经警告过，连续低产出，且窗口内自动压缩频次达标 | 中止这一次自动压缩，把控制权交回用户 |
+
+警告不是阻断的附属品。它有自己的触发条件、内容结构和送达路径。
+
+### 什么时候警告
+
+```text
+不是 off
+没有处于 tripUntil 冷却期
+suspicious === true
+当前没有有效警告（warnedAt === 0）
+churnStreak >= warnThreshold
+```
+
+默认 `warnThreshold = 1`，但第一次自动压缩通常没有上一次基线，所以实际最常见的是“第一次可分析的低产出压缩”触发警告。手动 `/compact` 永远不警告、不计数。
+
+警告后如果下一个周期恢复正常，`churnStreak` 和警告状态会清零；如果一直低产出，才进入阻断条件。警告还有 `warnGraceMinutes` 有效期，过期后重新警告，而不是拿一个旧警告直接阻断。
+
+### 什么时候阻断
+
+```text
+mode === "enforce"
+没有处于 tripUntil 冷却期
+suspicious === true
+已经警告过（warnedAt !== 0）
+churnStreak >= blockThreshold
+attemptTimes.length >= frequencyThreshold
+```
+
+默认 `blockThreshold = 2`、`frequencyThreshold = 3`。三个条件缺一不可：
+
+- 连续低产出，排除偶发；
+- 已经警告过，给过 agent 调整机会；
+- 窗口内确实有足够多的自动压缩尝试，排除“只有两次孤立事件”。
+
+注意 `frequencyThreshold` 统计的是 `attemptTimes`，不是 `compactionTimes`。被中止的尝试也计入频次，因为它确实发生了一次压缩尝试。
+
+### 警告必须说什么
+
+警告的内容是判据的一部分，不是随便写一句“请收敛”。它至少要包含：
+
+1. **事实**：`cause`、本次回涨的 `ratio` / `refillFraction` / `refillTokens` / `minutes` / `requestsBetween`，以及上一次压缩释放的 `freedFraction`；
+2. **判断**：这是低产出压缩，不是普通的长任务；
+3. **原因对应的动作**：
+   - `ineffective-compaction`：换新会话或交给人，不要在同一会话里继续硬压；
+   - `oversized-output`：不要整文件重读，用 `rg -n -C`，限制单次命令输出；
+   - `context-churn`：不要重新推导已有状态，先读 checkpoint，缩小搜索；
+4. **checkpoint 路径和必填项**：当前目标、已验证内容、排除项、下一步、不要再整读的文件；
+5. **升级条件**：当前是 warning，什么情况下会变成 block；
+6. **决策边界**：如果下一步需要决策、计划冲突或超出边界，停下来问用户。
+
+内容是给人看还是给模型看，要分开：
+
+- `PreCompact` 的 `systemMessage` 只显示在界面上，不能假设模型看到了；
+- 真正进入模型上下文的是 `SessionStart(compact)` 或 `UserPromptSubmit` 注入的 `additionalContext`；
+- `observe` 只写状态和 checkpoint，不注入；`advisory` 注入警告但永不阻断；`enforce` 注入警告，并在条件满足时阻断。
+
+当前警告文案由确定性模板生成，保证数字、路径和动作可复算。LLM 辅助改写警告的边界见 [RFC：LLM 辅助 review 与 explain](rfc/0001-llm-review-and-explain.md)。
+
+## 从越线到干预：状态机
+
+下面只说明执行顺序；精确的警告和阻断条件见上一节。
 
 `bin/codex-precompact.mjs` 为每个会话维护两组时间：
 
@@ -218,37 +293,6 @@ suspicious = fast || stalled
 10. 未被中止的尝试进入 `compactionTimes`，成为下一次分析的基线。
 
 第 8 步里，“触发阻断的那一次尝试本身”就是被中止的那一次，并消耗 `maxRejects` 的一次额度。默认 `maxRejects = 1`，所以冷却期内下一次自动压缩会放行。
-
-### 警告条件
-
-```text
-不是 off
-没有处于 tripUntil 冷却期
-suspicious === true
-当前没有有效警告（warnedAt === 0）
-churnStreak >= warnThreshold
-```
-
-默认 `warnThreshold = 1`。警告会写 checkpoint，但一定放行。
-
-### 阻断条件
-
-```text
-mode === "enforce"
-没有处于 tripUntil 冷却期
-suspicious === true
-已经警告过（warnedAt !== 0）
-churnStreak >= blockThreshold
-attemptTimes.length >= frequencyThreshold
-```
-
-默认 `blockThreshold = 2`、`frequencyThreshold = 3`。三个条件缺一不可：
-
-- 连续低产出，排除偶发；
-- 已经警告过，给过 agent 调整机会；
-- 窗口内确实有足够多的自动压缩尝试，排除“只有两次孤立事件”。
-
-注意 `frequencyThreshold` 统计的是 `attemptTimes`，不是 `compactionTimes`。被中止的尝试也计入频次，因为它确实发生了一次压缩尝试。
 
 ### 冷却、警告有效期与恢复
 
@@ -317,7 +361,7 @@ Codex hook 读取自己的环境变量，不读取网关插件的 `magpie plugin
 - `maxRejects` 最小为 0，默认 1；
 - 所有时间窗口最小为 1 分钟，警告有效期和冷却时间可以为 0。
 
-## 触发后的信息如何送到模型
+## 警告与阻断如何送到模型
 
 `PreCompact` 返回的 `systemMessage` 只显示在界面上，**不会进入模型上下文**。真正让 agent 看到 checkpoint 要求的是另外两个入口：
 
