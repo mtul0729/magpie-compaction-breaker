@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const launcher = fileURLToPath(new URL("../bin/codex-precompact", import.meta.url));
+const launcher = fileURLToPath(new URL("../bin/codex-precompact.cmd", import.meta.url));
 
 function run(payload, env = {}) {
   const result = spawnSync("/bin/sh", [launcher], {
     input: JSON.stringify(payload),
-    env: { ...process.env, ...env },
+    env: { ...process.env, HOME: scratch(), ...env },
     encoding: "utf8"
   });
   expect(result.status).toBe(0);
@@ -73,6 +73,38 @@ describe("codex-precompact launcher", () => {
     expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(true);
     expect(run(event("launcher-current"), env).continue).toBe(false);
+  });
+
+  test("uses magpie's Bun under bun/musl on a musl Linux", () => {
+    const home = scratch();
+    writeShim(join(home, "magpie", "bun", "musl", "1.4.3"), process.execPath);
+    const env = {
+      PATH: join(scratch(), "empty"),
+      XDG_CONFIG_HOME: home,
+      XDG_CACHE_HOME: home,
+      COMPACTION_BREAKER_NOW: String(NOW)
+    };
+    expect(run(event("launcher-musl"), env).continue).toBe(true);
+    expect(run(event("launcher-musl"), env).continue).toBe(true);
+    expect(run(event("launcher-musl"), env).continue).toBe(false);
+  });
+
+  test("lets COMPACTION_BREAKER_BUN override everything", () => {
+    const home = scratch();
+    const override = join(scratch(), "magpie-bun");
+    writeFileSync(override, `#!/bin/sh\nexec "${process.execPath}" "$@"\n`);
+    chmodSync(override, 0o755);
+    writeShim(join(home, "magpie", "bun", "1.4.3"), "/bin/false");
+    const env = {
+      PATH: join(scratch(), "empty"),
+      XDG_CONFIG_HOME: home,
+      XDG_CACHE_HOME: home,
+      COMPACTION_BREAKER_BUN: override,
+      COMPACTION_BREAKER_NOW: String(NOW)
+    };
+    expect(run(event("launcher-override"), env).continue).toBe(true);
+    expect(run(event("launcher-override"), env).continue).toBe(true);
+    expect(run(event("launcher-override"), env).continue).toBe(false);
   });
 
   test("falls back to node when bun is missing", () => {

@@ -32,7 +32,7 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
         "hooks": [
           {
             "type": "command",
-            "command": "sh <插件目录>/bin/codex-precompact",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codex-precompact.cmd\"",
             "timeout": 10
           }
         ]
@@ -50,17 +50,17 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
 - 任何输入或状态异常都输出 `{"continue":true}`，失败时放行；
 - 状态写进与网关插件相同的目录，key 带 `precompact:` 前缀，`bun bin/breaker.mjs status` 和 `reset` 都能看到。
 
-命令入口是 `bin/codex-precompact`，一个不依赖系统 PATH 的 POSIX sh 启动器，按顺序找运行时：
+命令入口是 `bin/codex-precompact.cmd`，一个同时能被 sh 和 `cmd.exe` 执行的 polyglot 启动器（扩展名是 `.cmd`，但第一行是 `#!/bin/sh`，macOS/Linux 照常按脚本跑）。它不要求机器上预装 bun 或 node，按顺序找运行时：
 
 1. `COMPACTION_BREAKER_BUN` 指向的 bun（显式覆盖）；
-2. **magpie 自己为插件下载的 Bun**：`$XDG_CACHE_HOME/magpie/bun/<version>/magpie-bun`，版本取 `state.json` 里的 `current`；没有时取该目录下最新的一个。magpie 能跑插件就一定有它，所以正常安装不需要机器上另外有 bun；
-3. PATH 上的 `bun`；
-4. PATH 上的 `node`；
+2. **magpie 自己为插件下载的 Bun**：`$XDG_CACHE_HOME/magpie/bun/<version>/magpie-bun`（musl Linux 在 `bun/musl/` 下；Windows 是 `%XDG_CACHE_HOME%` 或 `%USERPROFILE%\.cache\magpie`，可执行文件叫 `magpie-bun.exe`）。版本优先取 `state.json` 里的 `current`，没有时取该目录下最新的一个。magpie 能跑插件就一定有它，所以正常安装不需要机器上另外有 bun；
+3. PATH 上的 `bun`（Windows 上 `bun.exe`）；
+4. PATH 上的 `node`（Windows 上 `node.exe`）；
 5. 都没有：输出 `{"continue":true}` 放行。
 
 第 5 步意味着没装任何 JS 运行时的机器不会因为 hook 报错弄坏会话，代价是这一层拦截静默失效，只剩 magpie 网关那层的观测。便携版 magpie（数据目录在可执行文件旁边）或自定义缓存目录不在上面的位置时，用 `COMPACTION_BREAKER_BUN` 指到实际的 bun 二进制即可。
 
-Windows 上没有 `sh` 时，把 `~/.codex/hooks.json` 里的命令改成 `bun <插件目录>/bin/codex-precompact.mjs` 或 `node <插件目录>/bin/codex-precompact.mjs`；这里的 `bun` 用上面第 2 步 magpie 自带的那个，或者装一个在 PATH 上。
+覆盖的平台就是 magpie 支持的平台：macOS、Windows、Linux（含 musl/Alpine）、Docker 和 Termux。Codex 在 Windows 上用 `cmd.exe /C` 跑 hook，在其它系统上用 `$SHELL -lc`，同一个文件两半各管一边，不需要你改命令。
 
 ## 为什么需要
 
