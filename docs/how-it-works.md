@@ -16,7 +16,7 @@
 | 层 | 管什么 | 什么时候生效 |
 | --- | --- | --- |
 | magpie 网关插件 | 识别各 agent 的压缩提示词，计数、写 checkpoint；第 3 次警告并放行，第 5 次对压缩请求返回一次 `409` | 压缩请求经过 magpie 的 hook/middleware 时 |
-| Codex `PreCompact` hook | 在 Codex 真正压缩前拿到 `trigger`，可以先警告，必要时中止这次压缩 | Codex 本地或远程压缩开始前 |
+| Codex hooks | `PreCompact` 在真正压缩前拿到 `trigger`，可以先警告，必要时中止这次压缩；`SessionStart` 和 `UserPromptSubmit` 把 checkpoint 指令送进模型上下文 | Codex 压缩前、压缩成功后，以及下一次用户消息 |
 
 Codex 的 `compaction_trigger` 在 magpie 内部就被接管了（`codexCompact`），不会经过网关 hook 或 middleware。所以只装网关插件时：
 
@@ -24,21 +24,37 @@ Codex 的 `compaction_trigger` 在 magpie 内部就被接管了（`codexCompact`
 - `enforce` 无法拒绝 Codex 的压缩；
 - 插件只能在**下一次普通请求**里，通过对话历史中新出现的 `{"type":"compaction"}` 条目判断“刚刚压缩过”，退化为 `advisory`。
 
-Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Codex 插件清单（`.codex-plugin/plugin.json`）和 `codex-hooks.json`，由 magpie 导入后写进 `~/.codex/hooks.json`。实际写入的两条 hook 见 [安装、更新与回滚](install.md#写入了什么)。
+Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Codex 插件清单（`.codex-plugin/plugin.json`）和 `codex-hooks.json`，由 magpie 导入后写进 `~/.codex/hooks.json`。实际写入的三条 hook 见 [安装、更新与回滚](install.md#写入了什么)。
 
 ## 一次触发窗口里发生什么
 
-两个 hook 配合，先警告、再兜底阻断：
+三条 hook 入口配合，先警告、再兜底阻断：
 
 - 只看 `trigger === "auto"`；手动 `/compact` 永远不计数、不拦截；
 - 同一 `session_id` 在 10 分钟内第 3 次自动压缩时，只写 warning checkpoint，输出 `{"continue":true,"systemMessage":"…"}`，这次压缩照常放行；
-- 压缩完成后，Codex 触发 `SessionStart`（`source=compact`）；`bin/codex-sessionstart.cmd` 把一段收敛指令注入模型上下文：不要整文件重读、先填 checkpoint、减少大段输出、遇到决策点停下来问人；
+- `PreCompact` 的 `systemMessage` 只显示在界面上，不会进入模型上下文；
+- 压缩成功完成后，Codex 会在下一次 turn 开始时执行 `SessionStart`（`source=compact`）；`bin/codex-sessionstart.cmd` 把一段收敛指令注入模型上下文：不要整文件重读、先填 checkpoint、减少大段输出、遇到决策点停下来问人；
+- 每次用户发消息时，`UserPromptSubmit` 检查同一个 warning 状态。若 `SessionStart` 还没来得及注入，或压缩被中止所以根本没有 `SessionStart(compact)`，它会在这一轮把同样的收敛指令（被中止时是拦截原因和 checkpoint 路径）注入模型；warning 和 block 各自只注入一次，早先的 warning 不会挡住阻断原因的注入；
 - 如果警告后没有恢复，同一窗口内第 5 次自动压缩才输出 `{"continue":false,"stopReason":"…"}`，真正中止；
 - 同一触发窗口只拦一次（`maxRejects=1`），之后 30 分钟冷却期内自动压缩放行，避免把会话永久卡死；
 - 任何输入或状态异常都输出 `{"continue":true}`，失败时放行；
 - 状态写进与网关插件相同的目录，key 带 `precompact:` 前缀，`bun bin/breaker.mjs status` 和 `reset` 都能看到。
 
 “快速压缩”的判定见 [配置](configuration.md#快速压缩怎么判定)。
+
+### 为什么需要第三条 hook
+
+`PreCompact` 的 `systemMessage` 只进界面，不进模型上下文。`SessionStart(compact)` 又只在
+压缩成功完成后才存在，而且 Codex 把它排到下一次 turn 开始时才执行；如果第 5 次压缩被
+`continue:false` 中止，就不会产生这个事件。
+
+只靠这两条，就会出现“界面提示已经拦截，但模型下一轮完全不知道被拦过”的断层。
+`UserPromptSubmit` 每次用户消息都会执行，不依赖压缩成功或进程重启，是补上这个断层的
+模型可见入口。它只负责注入，不参与阻断，且任何异常都放行。
+
+这里的“不依赖进程重启”说的是 hook 已经被 Codex 加载后的运行期行为。新增或修改
+`~/.codex/hooks.json` 后，运行中的 Codex 不会热加载，仍然必须重启一次，并在 hooks
+审查里信任新条目；否则 `UserPromptSubmit` 根本不会执行。
 
 ## 检测范围与限制
 

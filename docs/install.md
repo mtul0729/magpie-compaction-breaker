@@ -5,7 +5,7 @@
 | 层 | 安装 | 更新 |
 | --- | --- | --- |
 | magpie 网关插件 | `magpie plugin add "$PWD"` | 路径安装：源码目录就是运行目录，`magpie plugin update` 会重启插件宿主（路径插件本身被跳过），或重新 `magpie plugin add "$PWD"`。移动目录后必须重新 add |
-| Codex `PreCompact` hook | `magpie library plugin import "$PWD" agents=codex` | `magpie library plugin update magpie-compaction-breaker`，或界面：资源库 → Claude 插件 → 点插件行 → `Update` |
+| Codex hooks | `magpie library plugin import "$PWD" agents=codex` | `magpie library plugin update magpie-compaction-breaker`，或界面：资源库 → Claude 插件 → 点插件行 → `Update` |
 
 ## 给人：在 magpie 界面里点
 
@@ -15,10 +15,12 @@
 2. 切到 **资源库 → Claude 插件**，在 **查找插件** 的输入框里填
    `mtul0729/magpie-compaction-breaker`（这个框认 `owner/repo` 或 git 地址，不认 `github:` 前缀），
    点 **查找插件**；勾选找到的 `magpie-compaction-breaker`，在下面 `for` 的 agent 里勾上 Codex，点 **安装**。
-   这一步把 `PreCompact` 和 `SessionStart` 条目写进 `~/.codex/hooks.json`。
-3. 下次启动 Codex 时，hooks 审查里会多出 `PreCompact`（matcher 为 `auto`）和
-   `SessionStart`（matcher 为 `compact`）两条。信任它们才会执行；命令不变时，信任一直有效。
-   这一步只能由人做，agent 替不了。
+   这一步把 `PreCompact`、`SessionStart` 和 `UserPromptSubmit` 条目写进 `~/.codex/hooks.json`。
+3. 下次启动 Codex 时，hooks 审查里会多出 `PreCompact`（matcher 为 `auto`）、
+   `SessionStart`（matcher 为 `compact`）和 `UserPromptSubmit`（无 matcher）三条。
+   信任它们才会执行；命令不变时，信任一直有效。
+   这一步只能由人做，agent 替不了。已经运行的 Codex 不会热加载新增 hook；必须退出并
+   重新启动一次，`UserPromptSubmit` 才会被加载。
 
 想先只观察，不想被拦：装完后在 **插件 → 已安装 → 选项** 里把网关侧的 `mode` 改成 `observe`，
 看 `breaker status` 的记录符合预期，再改回 `enforce`。Codex hook 侧另有
@@ -49,7 +51,8 @@ magpie plugin list | grep compaction-breaker
 magpie library plugin list
 ```
 
-第二条应显示 `magpie-compaction-breaker 2 hooks → codex`。然后把“下次启动 Codex 时信任 hooks 审查里的 `PreCompact` 和 `SessionStart`”转告用户——这一步 agent 做不了。
+第二条应显示 `magpie-compaction-breaker 3 hooks → codex`。然后把“下次启动 Codex 时信任
+hooks 审查里的 `PreCompact`、`SessionStart` 和 `UserPromptSubmit`”转告用户——这一步 agent 做不了。
 
 ## 更新
 
@@ -113,13 +116,29 @@ magpie library plugin update magpie-compaction-breaker
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codex-promptsubmit.cmd\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
 ```
 
 `PreCompact` 只在 `trigger === "auto"` 时计数；手动 `/compact` 永远不计数、不拦截。
-`SessionStart` 只在 `source === "compact"` 时注入收敛指令。
+`SessionStart` 只在 `source === "compact"` 时注入收敛指令。`UserPromptSubmit` 没有 matcher，
+每次用户消息都会执行；它只在 warning 或 block 尚未注入、且仍在有效窗口内时才输出内容，
+所以不会重复打扰。压缩被中止时不会产生 `SessionStart(compact)`，这条 hook 是模型仍能看到
+拦截原因和 checkpoint 路径的兜底；它和 warning 注入使用独立标记，不会被早先的 warning 挡住。
+前提是 Codex 已在安装或更新后重启一次，并在 hooks 审查里信任了这条新条目；运行中的旧进程
+不会自动加载它。
 
 导入会保留 `~/.codex/hooks.json` 里用户已有的条目；`magpie library plugin rm magpie-compaction-breaker` 只移除 magpie 写进去的条目。
 
@@ -151,8 +170,9 @@ magpie library plugin update magpie-compaction-breaker
 Codex 在 Windows 上用 `cmd.exe /C` 跑 hook，在其它系统上用 `$SHELL -lc`，同一个文件两半各管一边，
 不需要改命令。
 
-`SessionStart` 的 `codex-sessionstart.cmd` 是一个薄包装：设置 `COMPACTION_BREAKER_EVENT=sessionstart`
-后复用同一个启动器，运行时查找逻辑只维护一份。
+`codex-sessionstart.cmd` 和 `codex-promptsubmit.cmd` 都是薄包装：分别设置
+`COMPACTION_BREAKER_EVENT=sessionstart` / `promptsubmit` 后复用同一个启动器，
+运行时查找逻辑只维护一份。
 
 ## 回滚
 

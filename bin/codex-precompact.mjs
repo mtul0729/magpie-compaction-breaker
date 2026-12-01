@@ -60,6 +60,9 @@ function sessionFor(state, key, now) {
     if (!Number.isFinite(existing.warnedAt)) existing.warnedAt = 0;
     if (!Number.isFinite(existing.warnCount)) existing.warnCount = 0;
     if (!Number.isFinite(existing.warnInjectedAt)) existing.warnInjectedAt = 0;
+    if (!Number.isFinite(existing.blockedAt)) existing.blockedAt = 0;
+    if (!Number.isFinite(existing.blockedCount)) existing.blockedCount = 0;
+    if (!Number.isFinite(existing.blockInjectedAt)) existing.blockInjectedAt = 0;
     return existing;
   }
   return {
@@ -69,6 +72,9 @@ function sessionFor(state, key, now) {
     warnedAt: 0,
     warnCount: 0,
     warnInjectedAt: 0,
+    blockedAt: 0,
+    blockedCount: 0,
+    blockInjectedAt: 0,
     tripUntil: 0,
     tripCount: 0,
     rejects: 0,
@@ -82,7 +88,7 @@ function warningMessage(times, options, checkpoint) {
     `compaction-breaker: ${times.length} automatic compactions within ${minutes} minutes.`,
     "This is a warning, not a block.",
     `A checkpoint was written to ${checkpoint}.`,
-    `The next automatic compaction is allowed. If this window reaches ${options.blockThreshold} compactions, the following one will be stopped.`,
+    `The next automatic compaction is allowed. If this window reaches ${options.blockThreshold} compactions, that compaction will be stopped.`,
     "Converge now: fill in the checkpoint in the user's language, stop re-reading whole files, and reduce large command output."
   ].join(" ");
 }
@@ -120,6 +126,9 @@ function decide(payload) {
     session.warnedAt = 0;
     session.warnCount = 0;
     session.warnInjectedAt = 0;
+    session.blockedAt = 0;
+    session.blockedCount = 0;
+    session.blockInjectedAt = 0;
   }
 
   const graceMs = optionsNow.warnGraceMinutes * 60 * 1000;
@@ -127,6 +136,9 @@ function decide(payload) {
     session.warnedAt = 0;
     session.warnCount = 0;
     session.warnInjectedAt = 0;
+    session.blockedAt = 0;
+    session.blockedCount = 0;
+    session.blockInjectedAt = 0;
   }
 
   const windowMs = optionsNow.windowMinutes * 60 * 1000;
@@ -166,6 +178,9 @@ function decide(payload) {
     session.warnedAt = now;
     session.warnCount = times.length;
     session.warnInjectedAt = 0;
+    session.blockedAt = 0;
+    session.blockedCount = 0;
+    session.blockInjectedAt = 0;
     session.lastCheckpoint = writeCheckpoint(dir, {
       now,
       agent: "codex",
@@ -193,6 +208,11 @@ function decide(payload) {
   if (session.tripUntil && now < session.tripUntil && (session.rejects || 0) < optionsNow.maxRejects) {
     session.rejects = (session.rejects || 0) + 1;
     blocked = optionsNow.mode === "enforce";
+  }
+  if (blocked) {
+    session.blockedAt = now;
+    session.blockedCount = times.length;
+    session.blockInjectedAt = 0;
   }
 
   saveState(dir, state);

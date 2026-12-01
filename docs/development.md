@@ -16,8 +16,10 @@ bun test
 | `breaker.middleware.js` | magpie 网关 middleware：对打了标记的压缩请求返回一次 `409` |
 | `lib/detect.mjs` | 各 agent 的压缩提示词识别、标题排除、Codex `compaction` 条目指纹 |
 | `lib/store.mjs` | 状态、事件日志、checkpoint 模板、会话 key |
+| `lib/codexWarning.mjs` | Codex warning 注入：读取 `precompact:` 状态、选择 warning/blocked 文案、保证只注入一次 |
 | `bin/codex-precompact.mjs` | Codex `PreCompact` 的判断逻辑 |
 | `bin/codex-sessionstart.mjs` | Codex `SessionStart` 的收敛指令注入 |
+| `bin/codex-promptsubmit.mjs` | Codex `UserPromptSubmit` 的兜底注入（压缩被中止后没有 `SessionStart` 时） |
 | `bin/*.cmd` | sh / `cmd.exe` 两用的 polyglot 启动器 |
 | `bin/breaker.mjs` | `status`、`checkpoints`、`path`、`reset` 命令 |
 | `codex-hooks.json` | 导入到 `~/.codex/hooks.json` 的 hook 清单 |
@@ -26,4 +28,4 @@ bun test
 
 ## 测试覆盖
 
-测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行，以及 Codex `PreCompact` hook 的手动压缩排除、窗口计数、第 3 次警告、第 5 次中止、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入。
+测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行，以及 Codex `PreCompact` hook 的手动压缩排除、窗口计数、第 3 次警告、第 5 次中止、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入；`UserPromptSubmit` 在警告后、压缩被中止后的兜底注入、与 `SessionStart` 去重、observe 和失败放行。

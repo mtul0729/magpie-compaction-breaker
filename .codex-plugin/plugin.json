@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Warn Codex before repeated automatic compactions, then stop the next one if it does not recover",
   "hooks": "./codex-hooks.json"
 }

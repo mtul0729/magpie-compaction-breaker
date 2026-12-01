@@ -42,7 +42,8 @@ magpie plugin options magpie-compaction-breaker \
 
 ## Codex hook 环境变量
 
-Codex `PreCompact` hook 不经过 magpie，读不到上面的 `magpie plugin options`，用自己的环境变量：
+Codex hooks 不经过 magpie，读不到上面的 `magpie plugin options`，用自己的环境变量。
+`PreCompact`、`SessionStart` 和 `UserPromptSubmit` 读取同一组变量：
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
@@ -96,6 +97,6 @@ checkpoint 的内容用用户使用的语言写，保持简短、可执行。
 
 “写个插件做熔断，风险很低”只对 `observe` 成立。`advisory` 的风险主要是 prompt cache 失效和额外 token；`enforce` 会真实地拒绝一次压缩请求，agent 可能把它显示成错误，直到你恢复或 `maxRejects` 放行。
 
-默认是 `enforce`，但两层都不是第一次越线就硬停：网关侧第 3 次只注入警告、第 5 次才 `409` 一次；Codex 侧第 3 次只警告并放行，`SessionStart` 把收敛指令注入 agent，同一窗口到第 5 次才中止。`maxRejects=1` 把实际影响限制在一次。
+默认是 `enforce`，但两层都不是第一次越线就硬停：网关侧第 3 次只注入警告、第 5 次才 `409` 一次；Codex 侧第 3 次只警告并放行，`SessionStart` 或 `UserPromptSubmit` 把收敛指令注入 agent，同一窗口到第 5 次才中止。`maxRejects=1` 把实际影响限制在一次。
 
-如果误伤，先切到 `observe` 收集记录。只装网关插件时，Codex 的 `enforce` 没有拦截点，实际效果等同于 `advisory`；装了 `PreCompact` + `SessionStart` hook 后才会先警告、再中止一次自动压缩。
+如果误伤，先切到 `observe` 收集记录。只装网关插件时，Codex 的 `enforce` 没有拦截点，实际效果等同于 `advisory`；装了三条 Codex hook 后才会先警告、再中止一次自动压缩，并在中止后的下一条用户消息里把 checkpoint 要求送进模型。

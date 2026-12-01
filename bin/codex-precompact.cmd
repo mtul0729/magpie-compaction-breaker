@@ -8,6 +8,7 @@ rem Runtime order: COMPACTION_BREAKER_BUN, magpie's own Bun, bun.exe, node.exe.
 setlocal
 set "EXE=%~dp0codex-precompact.mjs"
 if /I "%COMPACTION_BREAKER_EVENT%"=="sessionstart" set "EXE=%~dp0codex-sessionstart.mjs"
+if /I "%COMPACTION_BREAKER_EVENT%"=="promptsubmit" set "EXE=%~dp0codex-promptsubmit.mjs"
 set "RT="
 
 if defined COMPACTION_BREAKER_BUN if exist "%COMPACTION_BREAKER_BUN%" set "RT=%COMPACTION_BREAKER_BUN%"
@@ -71,6 +72,7 @@ BATCH
 set -u
 case ${COMPACTION_BREAKER_EVENT:-precompact} in
   sessionstart) script_name=codex-sessionstart.mjs ;;
+  promptsubmit) script_name=codex-promptsubmit.mjs ;;
   *) script_name=codex-precompact.mjs ;;
 esac
 

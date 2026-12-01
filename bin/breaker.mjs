@@ -54,6 +54,10 @@ if (command === "status") {
     session.fastStreak = 0;
     session.warnedAt = 0;
     session.warnCount = 0;
+    session.warnInjectedAt = 0;
+    session.blockedAt = 0;
+    session.blockedCount = 0;
+    session.blockInjectedAt = 0;
     session.tripUntil = 0;
     session.compactionsSeen = 0;
     session.suppressed = false;
