@@ -84,7 +84,7 @@ function warningNote(session, options, checkpoint) {
   ];
   parts.push(
     `If this session reaches ${options.blockThreshold} fast compactions before the warning expires (${options.warnGraceMinutes} minutes), that compaction will be blocked once.`,
-    "Converge now: fill in the checkpoint, stop re-reading whole files, narrow large command output, and commit a working slice before continuing."
+    "Converge now: fill in the checkpoint in the user's language, stop re-reading whole files, narrow large command output, and commit a working slice before continuing."
   );
   return parts.join(" ");
 }
@@ -96,7 +96,7 @@ function blockedNote(session, options, checkpoint) {
   ];
   if (checkpoint) parts.push(`A blocked checkpoint was written to ${checkpoint}.`);
   parts.push(
-    "Stop starting new work now. Fill in the checkpoint with the current goal, what is verified, what is ruled out, the next concrete step, and the files or ranges that must not be re-read. Then report to the user and wait."
+    "Stop starting new work now. Fill in the checkpoint in the user's language with the current goal, what is verified, what is ruled out, the next concrete step, and the files or ranges that must not be re-read. Then report to the user and wait."
   );
   return parts.join(" ");
 }

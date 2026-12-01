@@ -83,7 +83,7 @@ function warningMessage(times, options, checkpoint) {
     "This is a warning, not a block.",
     `A checkpoint was written to ${checkpoint}.`,
     `The next automatic compaction is allowed. If this window reaches ${options.blockThreshold} compactions, the following one will be stopped.`,
-    "Converge now: fill in the checkpoint, stop re-reading whole files, and reduce large command output."
+    "Converge now: fill in the checkpoint in the user's language, stop re-reading whole files, and reduce large command output."
   ].join(" ");
 }
 
@@ -93,7 +93,7 @@ function stopReason(times, options, checkpoint) {
     `compaction-breaker: ${times.length} automatic compactions within ${minutes} minutes for this session.`,
     `A warning was already issued at ${options.warnThreshold} compactions; the session did not recover.`,
     `A checkpoint was written to ${checkpoint}.`,
-    "Fill it in (current goal, verified work, ruled-out directions, next step, files not to re-read), then resume.",
+    "Fill it in in the user's language (current goal, verified work, ruled-out directions, next step, files not to re-read), then resume.",
     "The next automatic compaction in this session is allowed after the cooldown."
   ].join(" ");
 }
