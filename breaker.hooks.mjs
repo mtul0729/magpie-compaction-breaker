@@ -83,7 +83,7 @@ function warningNote(session, options, checkpoint) {
     `A warning checkpoint was written to ${checkpoint}.`
   ];
   parts.push(
-    `If this reaches ${options.blockThreshold} fast compactions before the warning expires (${options.warnGraceMinutes} minutes), the next compaction will be blocked once.`,
+    `If this session reaches ${options.blockThreshold} fast compactions before the warning expires (${options.warnGraceMinutes} minutes), that compaction will be blocked once.`,
     "Converge now: fill in the checkpoint, stop re-reading whole files, narrow large command output, and commit a working slice before continuing."
   );
   return parts.join(" ");
