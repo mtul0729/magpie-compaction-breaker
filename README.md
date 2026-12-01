@@ -153,3 +153,7 @@ bun test
 ```
 
 测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、marker 注入/剥离、Responses 请求的拒绝，以及 `maxRejects` 后的自动放行。
+
+## 许可证
+
+[MIT](LICENSE)
