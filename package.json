@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "magpie gateway plugin: detect compaction thrashing, write a checkpoint, and optionally stop the next compaction",
   "type": "module",
   "private": true,

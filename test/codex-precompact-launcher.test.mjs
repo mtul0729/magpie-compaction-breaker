@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,10 +36,43 @@ function scratch() {
 describe("codex-precompact launcher", () => {
   test("runs the breaker with the runtime that is on PATH", () => {
     const home = scratch();
-    const env = { XDG_CONFIG_HOME: home, COMPACTION_BREAKER_NOW: String(NOW) };
+    const env = { XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, COMPACTION_BREAKER_NOW: String(NOW) };
     expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(true);
     expect(run(event("launcher-bun"), env).continue).toBe(false);
+  });
+
+  test("uses magpie's own Bun before anything on PATH", () => {
+    const home = scratch();
+    writeShim(join(home, "magpie", "bun", "1.4.3"), process.execPath);
+    const env = {
+      PATH: join(scratch(), "empty"),
+      XDG_CONFIG_HOME: home,
+      XDG_CACHE_HOME: home,
+      COMPACTION_BREAKER_NOW: String(NOW)
+    };
+    expect(run(event("launcher-magpie"), env).continue).toBe(true);
+    expect(run(event("launcher-magpie"), env).continue).toBe(true);
+    expect(run(event("launcher-magpie"), env).continue).toBe(false);
+  });
+
+  test("follows magpie's current Bun version", () => {
+    const home = scratch();
+    writeShim(join(home, "magpie", "bun", "1.4.2"), process.execPath);
+    writeShim(join(home, "magpie", "bun", "1.4.3"), "/bin/false");
+    writeFileSync(
+      join(home, "magpie", "bun", "state.json"),
+      JSON.stringify({ current: "1.4.2", previous: "1.4.3" })
+    );
+    const env = {
+      PATH: join(scratch(), "empty"),
+      XDG_CONFIG_HOME: scratch(),
+      XDG_CACHE_HOME: home,
+      COMPACTION_BREAKER_NOW: String(NOW)
+    };
+    expect(run(event("launcher-current"), env).continue).toBe(true);
+    expect(run(event("launcher-current"), env).continue).toBe(true);
+    expect(run(event("launcher-current"), env).continue).toBe(false);
   });
 
   test("falls back to node when bun is missing", () => {
@@ -49,6 +82,7 @@ describe("codex-precompact launcher", () => {
     const result = run(event("launcher-node"), {
       PATH: bin,
       XDG_CONFIG_HOME: scratch(),
+      XDG_CACHE_HOME: scratch(),
       COMPACTION_BREAKER_NOW: String(NOW)
     });
     expect(result.continue).toBe(true);
@@ -57,7 +91,19 @@ describe("codex-precompact launcher", () => {
   test("allows compaction when no runtime exists", () => {
     const result = run(event("launcher-none"), {
       PATH: join(scratch(), "empty"),
-      XDG_CONFIG_HOME: scratch()
+      XDG_CONFIG_HOME: scratch(),
+      XDG_CACHE_HOME: scratch()
+    });
+    expect(result).toEqual({ continue: true });
+  });
+
+  test("allows compaction when magpie's current Bun cannot run", () => {
+    const home = scratch();
+    writeShim(join(home, "magpie", "bun", "1.4.3"), "/bin/false");
+    const result = run(event("launcher-magpie-broken"), {
+      PATH: join(scratch(), "empty"),
+      XDG_CONFIG_HOME: scratch(),
+      XDG_CACHE_HOME: home
     });
     expect(result).toEqual({ continue: true });
   });
@@ -68,8 +114,16 @@ describe("codex-precompact launcher", () => {
     chmodSync(join(bin, "bun"), 0o755);
     const result = run(event("launcher-broken"), {
       PATH: bin,
-      XDG_CONFIG_HOME: scratch()
+      XDG_CONFIG_HOME: scratch(),
+      XDG_CACHE_HOME: scratch()
     });
     expect(result).toEqual({ continue: true });
   });
 });
+
+function writeShim(versionDir, target) {
+  mkdirSync(versionDir, { recursive: true });
+  const file = join(versionDir, "magpie-bun");
+  writeFileSync(file, `#!/bin/sh\nexec "${target}" "$@"\n`);
+  chmodSync(file, 0o755);
+}

@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Stop repeated automatic compactions in Codex and write a checkpoint before the context is lost",
   "hooks": "./codex-hooks.json"
 }

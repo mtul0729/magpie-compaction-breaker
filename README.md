@@ -50,9 +50,17 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
 - 任何输入或状态异常都输出 `{"continue":true}`，失败时放行；
 - 状态写进与网关插件相同的目录，key 带 `precompact:` 前缀，`bun bin/breaker.mjs status` 和 `reset` 都能看到。
 
-命令入口是 `bin/codex-precompact`，一个不依赖特定运行时的 POSIX sh 启动器：有 `bun` 用 `bun`，没有就退到 `node`，两者都没有时直接输出 `{"continue":true}` 放行。所以只装了 Node 的机器也能用，没装任何 JS 运行时的机器不会因为 hook 报错而弄坏会话——代价是这一层拦截静默失效，只会保留 magpie 网关那层的观测。
+命令入口是 `bin/codex-precompact`，一个不依赖系统 PATH 的 POSIX sh 启动器，按顺序找运行时：
 
-Windows 上没有 `sh` 时，把 `~/.codex/hooks.json` 里的命令改成 `bun <插件目录>/bin/codex-precompact.mjs` 或 `node <插件目录>/bin/codex-precompact.mjs`。
+1. `COMPACTION_BREAKER_BUN` 指向的 bun（显式覆盖）；
+2. **magpie 自己为插件下载的 Bun**：`$XDG_CACHE_HOME/magpie/bun/<version>/magpie-bun`，版本取 `state.json` 里的 `current`；没有时取该目录下最新的一个。magpie 能跑插件就一定有它，所以正常安装不需要机器上另外有 bun；
+3. PATH 上的 `bun`；
+4. PATH 上的 `node`；
+5. 都没有：输出 `{"continue":true}` 放行。
+
+第 5 步意味着没装任何 JS 运行时的机器不会因为 hook 报错弄坏会话，代价是这一层拦截静默失效，只剩 magpie 网关那层的观测。便携版 magpie（数据目录在可执行文件旁边）或自定义缓存目录不在上面的位置时，用 `COMPACTION_BREAKER_BUN` 指到实际的 bun 二进制即可。
+
+Windows 上没有 `sh` 时，把 `~/.codex/hooks.json` 里的命令改成 `bun <插件目录>/bin/codex-precompact.mjs` 或 `node <插件目录>/bin/codex-precompact.mjs`；这里的 `bun` 用上面第 2 步 magpie 自带的那个，或者装一个在 PATH 上。
 
 ## 为什么需要
 
@@ -169,6 +177,7 @@ Codex `PreCompact` hook 不经过 magpie，读不到上面的 `magpie plugin opt
 | `COMPACTION_BREAKER_WINDOW_MINUTES` | `10` | 计数窗口 |
 | `COMPACTION_BREAKER_COOLDOWN_MINUTES` | `30` | 触发后多久内不再重复拦截 |
 | `COMPACTION_BREAKER_MAX_REJECTS` | `1` | 一个触发窗口最多中止几次压缩 |
+| `COMPACTION_BREAKER_BUN` | 自动查找 | 指定 hook 用的 bun 可执行文件，优先于 magpie 自带的 Bun 和 PATH |
 | `COMPACTION_BREAKER_DATA_DIR` | 同网关插件 | 覆盖状态目录 |
 
 ## 状态与 checkpoint
