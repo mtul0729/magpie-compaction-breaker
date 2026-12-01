@@ -1,6 +1,6 @@
 # magpie-compaction-breaker
 
-在 magpie 网关上检测“压缩抖动”（compaction thrashing）：同一个会话在没有足够新进展的情况下反复压缩上下文。默认只观察；可选向 agent 注入一段警告；再进一步，可以拒绝**一次**触发压缩的请求，把控制权交回给你。
+在 magpie 网关上检测“压缩抖动”（compaction thrashing）：同一个会话在没有足够新进展的情况下反复压缩上下文。默认会拒绝**一次**触发压缩的请求，把控制权交回给你；对无法拦截压缩的 agent（如 Codex）则降级为注入警告；也可以切到只观察。
 
 它不计算 token，也不改写对话内容。它识别 agent 发出的压缩专用提示词（Claude Code、Codex、OpenCode、Pi、Gemini CLI、Qwen Code、Minis、Kimi Code、Alma、DeepSeek Harness），以及 Codex 的 `compaction_trigger`。
 
@@ -12,7 +12,7 @@ Codex 的 `compaction_trigger` 在 magpie 内部就被接管了（`codexCompact`
 - `enforce` 无法拒绝 Codex 的压缩；
 - 插件只能在**下一次普通请求**里，通过对话历史中新出现的 `{"type":"compaction"}` 条目判断“刚刚压缩过”。
 
-所以 Codex 用户实际得到的是 `observe` / `advisory`：连续压缩会被计数、会写 checkpoint、会在下一轮注入警告，但不会在压缩发生前硬停。`enforce` 对 Claude Code 等走 `/v1/messages` 的 agent 才有效。
+所以 Codex 用户实际得到的是 `advisory` 行为：连续压缩会被计数、会写 checkpoint、会在下一轮注入警告，但不会在压缩发生前硬停。`enforce` 的硬停只对 Claude Code 等走 `/v1/messages` 的 agent 有效。
 
 ## 为什么需要
 
@@ -42,17 +42,17 @@ magpie plugin add github:mtul0729/magpie-compaction-breaker
 
 插件记录的是安装时的路径；移动目录后需要重新 `magpie plugin add`。
 
-不写 options 时以 `observe` 运行。先跑一段时间，确认 `breaker status` 里的记录符合预期，再考虑收紧。
+不写 options 时以 `enforce` 运行，但每个触发窗口最多只拒绝一次（`maxRejects=1`）。如果你想先确认不会误伤，可以显式设为 `observe` 跑一段时间，看 `breaker status` 里的记录符合预期后再恢复默认。
 
 ## 三种模式
 
 | 模式 | 行为 | 风险 |
 | --- | --- | --- |
-| `observe`（默认） | 只记录状态；达到阈值时写 checkpoint 和事件日志，不改请求 | 接近零；只多一次本地读写 |
+| `enforce`（默认） | 触发时给该次压缩请求打标记，中间的 middleware 返回一次 `409`；超过 `maxRejects` 后自动放行 | 中；agent 会看到一次错误，需要人恢复或让它带着 checkpoint 重试 |
 | `advisory` | 触发后在本会话后续请求的系统提示前注入一段“停下来写 checkpoint”的警告，不拒绝请求 | 低；会改系统提示，可能影响 prompt cache 并增加少量 token |
-| `enforce` | 触发时给该次压缩请求打标记，中间的 middleware 返回一次 `409`；超过 `maxRejects` 后自动放行 | 中；agent 会看到一次错误，需要人恢复或让它带着 checkpoint 重试 |
+| `observe` | 只记录状态；达到阈值时写 checkpoint 和事件日志，不改请求 | 接近零；只多一次本地读写 |
 
-建议顺序：`observe` →（确认误报可接受）→ `advisory` →（确实需要硬停）→ `enforce`。
+默认就是 `enforce`。如果你还不确定阈值是否合适，可以临时切到 `observe` 验证一段时间，再回到 `advisory` 或 `enforce`。
 
 ## 参数
 
@@ -63,7 +63,7 @@ magpie plugin options magpie-compaction-breaker \
 
 | 参数 | 默认 | 含义 |
 | --- | --- | --- |
-| `mode` | `observe` | `observe` / `advisory` / `enforce` / `off` |
+| `mode` | `enforce` | `observe` / `advisory` / `enforce` / `off` |
 | `threshold` | `3` | 连续多少次“快速压缩”触发；最小为 2 |
 | `minSecondsBetween` | `120` | 两次压缩间隔小于该秒数就算“快速” |
 | `fastWindowMinutes` | `10` | “压缩后只做了很少工作就又压缩”的观察窗口；超出这个窗口不算抖动 |
@@ -142,7 +142,7 @@ rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/compaction-breaker"
 
 ## 风险判断
 
-“写个插件做熔断，风险很低”只对 `observe` 成立。`advisory` 的风险主要是 prompt cache 失效和额外 token；`enforce` 会真实地拒绝一次压缩请求，agent 可能把它显示成错误，直到你恢复或 `maxRejects` 放行。默认值和推荐路径都是先用 `observe` 验证，再逐步收紧。对 Codex 而言 `enforce` 没有拦截点，风险反而只是“没有效果”。
+“写个插件做熔断，风险很低”只对 `observe` 成立。`advisory` 的风险主要是 prompt cache 失效和额外 token；`enforce` 会真实地拒绝一次压缩请求，agent 可能把它显示成错误，直到你恢复或 `maxRejects` 放行。默认是 `enforce`，但阈值（连续 3 次快速压缩）和 `maxRejects=1` 把影响限制在一个窗口内；如果误伤，先切到 `observe` 收集记录。对 Codex 而言 `enforce` 没有拦截点，实际效果等同于 `advisory`。
 
 ## 开发
 

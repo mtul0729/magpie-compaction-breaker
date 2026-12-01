@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MARKER, hasMarker, systemText } from "../lib/detect.mjs";
-import { processRequest } from "../breaker.hooks.mjs";
+import { onRequest, processRequest } from "../breaker.hooks.mjs";
 import { onRequest as middleware } from "../breaker.middleware.js";
 
 const prompt =
@@ -112,6 +112,17 @@ describe("breaker state machine", () => {
     const suppressed = processRequest(retry, ctx(), 91_000, opts);
     expect(suppressed.session.suppressed).toBe(true);
     expect(hasMarker(retry)).toBe(false);
+  });
+
+  test("default options enforce instead of observe", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "breaker-"));
+    const options = { dataDir: dir };
+
+    await onRequest(body(), { ...ctx(), options }, 1_000);
+    await onRequest(body(), { ...ctx(), options }, 31_000);
+    const third = await onRequest(body(), { ...ctx(), options }, 61_000);
+
+    expect(hasMarker(third)).toBe(true);
   });
 
   test("advisory never marks the request", () => {

@@ -33,7 +33,7 @@
     "hooks": "./breaker.hooks.mjs",
     "middleware": "./breaker.middleware.js",
     "options": {
-      "mode": "observe",
+      "mode": "enforce",
       "threshold": 3,
       "minSecondsBetween": 120,
       "fastWindowMinutes": 10,

@@ -11,7 +11,7 @@ import {
 } from "./lib/store.mjs";
 
 export const DEFAULTS = {
-  mode: "observe",
+  mode: "enforce",
   threshold: 3,
   minSecondsBetween: 120,
   fastWindowMinutes: 10,

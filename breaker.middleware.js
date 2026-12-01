@@ -5,7 +5,7 @@ export function onRequest(body, ctx) {
     if (!hasMarker(body)) return body;
 
     const options = ctx && ctx.options && typeof ctx.options === "object" ? ctx.options : {};
-    const mode = options.mode || "observe";
+    const mode = options.mode || "enforce";
 
     if (mode === "enforce") {
       // The hook puts the marker on a compaction request only, in this same
