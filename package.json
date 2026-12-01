@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "magpie gateway plugin: detect compaction thrashing, write a checkpoint, and optionally stop the next compaction",
   "type": "module",
   "private": true,
@@ -9,7 +9,9 @@
     "magpie-hooks",
     "magpie-middleware",
     "compaction",
-    "context"
+    "context",
+    "codex",
+    "precompact"
   ],
   "repository": {
     "type": "git",
@@ -23,6 +25,8 @@
     "magpie-compaction-breaker": "./bin/breaker.mjs"
   },
   "files": [
+    ".codex-plugin/",
+    "codex-hooks.json",
     "breaker.hooks.mjs",
     "breaker.middleware.js",
     "lib/",

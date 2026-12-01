@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "auto",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-precompact.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
