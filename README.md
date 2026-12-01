@@ -30,7 +30,7 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
         "hooks": [
           {
             "type": "command",
-            "command": "bun <插件目录>/bin/codex-precompact.mjs",
+            "command": "sh <插件目录>/bin/codex-precompact",
             "timeout": 10
           }
         ]
@@ -48,7 +48,9 @@ Codex 自己提供了更早的拦截点：`PreCompact`。本仓库带一个 Code
 - 任何输入或状态异常都输出 `{"continue":true}`，失败时放行；
 - 状态写进与网关插件相同的目录，key 带 `precompact:` 前缀，`bun bin/breaker.mjs status` 和 `reset` 都能看到。
 
-`codex-precompact.mjs` 用 `bun` 运行，因为 magpie 插件本来就跑在 Bun 上。如果 Codex 的 shell 里没有 `bun`，把 `codex-hooks.json` 里的命令改成 `node`（或 `node` 的绝对路径）即可。
+命令入口是 `bin/codex-precompact`，一个不依赖特定运行时的 POSIX sh 启动器：有 `bun` 用 `bun`，没有就退到 `node`，两者都没有时直接输出 `{"continue":true}` 放行。所以只装了 Node 的机器也能用，没装任何 JS 运行时的机器不会因为 hook 报错而弄坏会话——代价是这一层拦截静默失效，只会保留 magpie 网关那层的观测。
+
+Windows 上没有 `sh` 时，把 `~/.codex/hooks.json` 里的命令改成 `bun <插件目录>/bin/codex-precompact.mjs` 或 `node <插件目录>/bin/codex-precompact.mjs`。
 
 ## 为什么需要
 

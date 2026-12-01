@@ -1,0 +1,29 @@
+#!/bin/sh
+# Codex PreCompact entry point that does not assume bun is installed.
+# Order: bun -> node -> allow compaction.
+
+set -u
+
+case $0 in
+  */*) script=$0 ;;
+  *) script=$(command -v "$0" 2>/dev/null) || script=$0 ;;
+esac
+dir=${script%/*}
+[ "$dir" = "$script" ] && dir=.
+
+if command -v bun >/dev/null 2>&1; then
+  runtime=bun
+elif command -v node >/dev/null 2>&1; then
+  runtime=node
+else
+  printf '%s\n' '{"continue":true}'
+  exit 0
+fi
+
+out=$("$runtime" "$dir/codex-precompact.mjs" 2>/dev/null)
+if [ -n "$out" ]; then
+  printf '%s\n' "$out"
+else
+  printf '%s\n' '{"continue":true}'
+fi
+exit 0

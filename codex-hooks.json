@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-precompact.mjs",
+            "command": "sh ${CLAUDE_PLUGIN_ROOT}/bin/codex-precompact",
             "timeout": 10
           }
         ]
