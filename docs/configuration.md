@@ -135,6 +135,8 @@ bun bin/breaker.mjs reset --all
 ```
 
 `status` 第一行显示当前运行的插件版本，每个会话行末尾的 `v<version>` 是该会话最后一次写入时的版本，便于区分不同版本产生的数据。
+更新后如何让已有 agent 会话重新加载 hook 并验证版本，见
+[安装、更新与回滚](install.md#更新后已有-agent-会话怎么用上)。
 
 `events` 读取 `events.jsonl`，可按 session 子串、时间范围（相对时间如 `7d`，或 ISO 时间）和最近条数过滤；`show` 把一个会话的状态与对应事件放在一起；`doctor` 检查 CLI/库副本版本、Codex hooks 和过期会话。脚本化场景统一加 `--json`。
 

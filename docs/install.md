@@ -86,6 +86,35 @@ magpie library plugin update magpie-compaction-breaker
 
 更新会重新读取 source，保留已勾选的 agents 和开关状态。
 
+## 更新后，已有 agent 会话怎么用上
+
+更新完成不等于正在运行的 Codex 会自动换掉已加载的 hook。按变更层判断：
+
+| 变更 | 新会话 | 正在运行的会话 | 要做什么 |
+| --- | --- | --- | --- |
+| magpie 网关插件 | 使用新代码 | 下一次请求由重载后的插件宿主处理 | 执行 `magpie plugin update`；不必重启 Codex |
+| Codex hook 脚本，hook 条目不变 | 使用新脚本 | 下一次 hook 事件会执行 library 副本里的新脚本 | 可以继续用；要确定无误，退出后执行 `codex resume <session-id>` |
+| 新增或修改 hook 条目/命令 | 启动时加载 | 旧进程不会加载新条目 | 退出 Codex，重新启动或 `codex resume <session-id>`，并在 hooks 审查里信任新条目 |
+
+最稳妥的一次完整更新：
+
+```bash
+magpie plugin update
+magpie library plugin update magpie-compaction-breaker
+```
+
+然后：
+
+1. 退出旧的 Codex 进程。
+2. 用 `codex resume <session-id>` 恢复原会话；不知道 ID 就运行 `codex resume` 选择。恢复保留历史，但会启动新进程并重新加载 hook 声明。
+3. 如果 hooks 审查提示新条目，选择信任。
+4. 发一条消息或触发一次压缩。
+5. 验证版本：`bun bin/breaker.mjs show <session-id>` 应显示 `plugin: v0.6.1`；`status` 对应行末尾应出现 `v0.6.1`。版本只在产生下一次状态写入时记录，旧行显示 `v-` 不代表安装失败。
+
+只改脚本、hook 条目和命令不变时，运行中的进程可能在下一次事件直接读到新脚本；但不要把这一实现细节当成保证，`codex resume` 才是确定性的做法。
+
+Codex 0.172.0 的行为依据：`openai/codex@3d86e43b075adeba2193ec5c22ac92f55afd82e6:codex-rs/core/src/session/session.rs:1705` 在创建会话时构建 hooks，`codex-rs/hooks/src/engine/mod.rs:314` 发现 hook 声明，`codex-rs/hooks/src/engine/command_runner.rs:283` 在事件发生时启动命令；`codex-rs/cli/src/main.rs:212` 定义了恢复已有会话的命令。
+
 ## 写入了什么
 
 资源库安装会写入 `~/.codex/hooks.json`：

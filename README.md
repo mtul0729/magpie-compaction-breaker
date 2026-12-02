@@ -94,6 +94,8 @@ checkpoint 要求的是另外两个注入点：
 新增或修改 hook 后，已经在运行的 Codex 不会热加载，必须退出并重新启动一次，并在 hooks
 审查里信任新条目。`UserPromptSubmit` 解决的是 hook 已加载后“压缩被中止、没有
 `SessionStart(compact)`”的断层，不能绕过首次加载和信任。
+插件更新后如何让已有会话用上新版本，以及如何验证，见
+[安装、更新与回滚](docs/install.md#更新后已有-agent-会话怎么用上)。
 
 ## 文档
 
