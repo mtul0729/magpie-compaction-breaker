@@ -1,4 +1,8 @@
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const breakerCli = fileURLToPath(new URL("../bin/breaker.mjs", import.meta.url));
 
 export function runHook(script, configDir, now, payload, env = {}) {
   return new Promise((resolve, reject) => {
@@ -34,6 +38,32 @@ export function runHook(script, configDir, now, payload, env = {}) {
       }
     });
     child.stdin.end(typeof payload === "string" ? payload : JSON.stringify(payload));
+  });
+}
+
+export function runCli(args, configDir, env = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [breakerCli, ...args], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: configDir,
+        ...env
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
   });
 }
 

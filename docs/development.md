@@ -22,7 +22,8 @@ bun test
 | `bin/codex-sessionstart.mjs` | Codex `SessionStart` 的收敛指令注入 |
 | `bin/codex-promptsubmit.mjs` | Codex `UserPromptSubmit` 的兜底注入（压缩被中止后没有 `SessionStart` 时） |
 | `bin/*.cmd` | sh / `cmd.exe` 两用的 polyglot 启动器 |
-| `bin/breaker.mjs` | `status`、`checkpoints`、`path`、`reset` 命令 |
+| `bin/breaker.mjs` | CLI 入口：解析命令并分发 |
+| `lib/cli/` | CLI 命令实现、上下文加载和输出格式；每个命令一个模块 |
 | `codex-hooks.json` | 导入到 `~/.codex/hooks.json` 的 hook 清单 |
 | `package.json` | magpie hook / middleware / options 声明 |
 | `test/` | 单元与集成测试 |
