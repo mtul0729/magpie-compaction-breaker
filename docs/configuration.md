@@ -124,14 +124,19 @@ $XDG_CONFIG_HOME/magpie/compaction-breaker/
 `state.json` 顶层也有 `pluginVersion`，表示最后一次写入的插件版本。`pluginVersion` 运行时从 `package.json` 读取；早期版本写下的记录没有该字段，`status` 中显示为 `v-`。
 
 ```bash
-bun bin/breaker.mjs status
-bun bin/breaker.mjs checkpoints
+bun bin/breaker.mjs status [--json]
+bun bin/breaker.mjs checkpoints [--json]
+bun bin/breaker.mjs events [--session <id>] [--since <7d|ISO>] [--limit <n>] [--json]
+bun bin/breaker.mjs show <session-id-or-substring> [--json]
+bun bin/breaker.mjs doctor [--json]
 bun bin/breaker.mjs path
 bun bin/breaker.mjs reset <session-id-or-substring>
 bun bin/breaker.mjs reset --all
 ```
 
 `status` 第一行显示当前运行的插件版本，每个会话行末尾的 `v<version>` 是该会话最后一次写入时的版本，便于区分不同版本产生的数据。
+
+`events` 读取 `events.jsonl`，可按 session 子串、时间范围（相对时间如 `7d`，或 ISO 时间）和最近条数过滤；`show` 把一个会话的状态与对应事件放在一起；`doctor` 检查 CLI/库副本版本、Codex hooks 和过期会话。脚本化场景统一加 `--json`。
 
 checkpoint 模板要求填写：
 

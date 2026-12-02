@@ -23,11 +23,11 @@ bun test
 | `bin/codex-promptsubmit.mjs` | Codex `UserPromptSubmit` 的兜底注入（压缩被中止后没有 `SessionStart` 时） |
 | `bin/*.cmd` | sh / `cmd.exe` 两用的 polyglot 启动器 |
 | `bin/breaker.mjs` | CLI 入口：解析命令并分发 |
-| `lib/cli/` | CLI 命令实现、上下文加载和输出格式；每个命令一个模块 |
+| `lib/cli/` | CLI 命令实现：`status`、`events`、`show`、`doctor`、`checkpoints`、`reset`；参数解析、时间与输出格式各自独立 |
 | `codex-hooks.json` | 导入到 `~/.codex/hooks.json` 的 hook 清单 |
 | `package.json` | magpie hook / middleware / options 声明 |
 | `test/` | 单元与集成测试 |
 
 ## 测试覆盖
 
-测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行；Codex `PreCompact` hook 的手动压缩排除、窗口计数、低产出压缩的两次警告/中止序列、被中止的尝试不作为下一次基线、单次大读取不阻断、压缩释放不足、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入；`UserPromptSubmit` 在警告后、压缩被中止后的兜底注入、与 `SessionStart` 去重、observe 和失败放行；事件、状态和 checkpoint 的插件版本标注。
+测试覆盖：各 agent 的压缩系统提示/用户提示、Codex `compaction_trigger` 与 `compaction` 条目指纹、标题排除、长文本远距离误报、长时间空闲后重新起算、三种模式的状态机、第 3 次警告不拦截、第 5 次才阻断、警告过期后重新警告、marker 注入/剥离、Responses 请求的拒绝、`maxRejects` 后的自动放行；Codex `PreCompact` hook 的手动压缩排除、窗口计数、低产出压缩的两次警告/中止序列、被中止的尝试不作为下一次基线、单次大读取不阻断、压缩释放不足、警告过期、冷却放行、observe 和失败放行；`SessionStart` 的 `source=compact` 注入、只注入一次和非压缩会话不注入；`UserPromptSubmit` 在警告后、压缩被中止后的兜底注入、与 `SessionStart` 去重、observe 和失败放行；事件、状态和 checkpoint 的插件版本标注；`status`/`events`/`show`/`doctor` 的 JSON 输出、过滤、会话匹配和安装自检。

@@ -67,6 +67,20 @@ magpie library plugin list
 第二条应显示 `magpie-compaction-breaker 3 hooks → codex`。最后把“下次启动 Codex 时信任
 hooks 审查里的 `PreCompact`、`SessionStart` 和 `UserPromptSubmit`”转告用户。
 
+## 查看运行记录
+
+插件自带一个只读 CLI，直接检查本机状态：
+
+```bash
+bun bin/breaker.mjs status          # 会话、churn、trip 和插件版本
+bun bin/breaker.mjs events --limit 20  # 最近的警告/阻断事件
+bun bin/breaker.mjs show <session>  # 单个会话的状态与事件
+bun bin/breaker.mjs doctor          # 版本、安装副本和 Codex hooks 自检
+```
+
+所有查看命令都支持 `--json`。`events` 还支持 `--session`、`--since 7d` 和 `--limit`；
+完整参数见 [配置](docs/configuration.md#状态与-checkpoint)。
+
 ## 警告怎么送到模型
 
 `PreCompact` 的 `systemMessage` 只显示在界面上，不会进入模型上下文。真正让 agent 看到
