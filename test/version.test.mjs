@@ -6,10 +6,17 @@ import { appendEvent, loadState, saveState, writeCheckpoint } from "../lib/store
 import { pluginVersion } from "../lib/version.mjs";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const manifest = JSON.parse(
+  readFileSync(new URL("../.codex-plugin/plugin.json", import.meta.url), "utf8")
+);
 
 describe("plugin version disclosure", () => {
   test("reads the installed package version", () => {
     expect(pluginVersion()).toBe(pkg.version);
+  });
+
+  test("keeps the plugin manifest version in sync", () => {
+    expect(manifest.version).toBe(pkg.version);
   });
 
   test("stamps events and state with the plugin version", () => {
