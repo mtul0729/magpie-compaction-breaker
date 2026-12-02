@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pluginVersion } from "../lib/version.mjs";
 import { compactionRow, ordinaryRow, refillRows, runHook, startUsageServer } from "./helpers.mjs";
 
 const script = fileURLToPath(new URL("../bin/codex-precompact.mjs", import.meta.url));
@@ -60,6 +61,10 @@ describe("Codex PreCompact hook", () => {
       expect(second.systemMessage).toContain("+25,000");
       expect(existsSync(checkpointOf(dir))).toBe(true);
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("Compaction breaker warning");
+      expect(readFileSync(checkpointOf(dir), "utf8")).toContain(
+        `plugin version: ${pluginVersion()}`
+      );
+      expect(stateOf(dir).sessions[`precompact:${SESSION}`].pluginVersion).toBe(pluginVersion());
 
       const third = await runHook(script, dir, T0 + 120_000, event(), env);
       expect(third.continue).toBe(false);

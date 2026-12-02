@@ -117,9 +117,11 @@ $XDG_CONFIG_HOME/magpie/compaction-breaker/
 
 里面有三样东西：
 
-- `state.json`：每个会话的连续压缩计数（Codex hook 记录自动压缩时间戳）、触发窗口、checkpoint 路径；
+- `state.json`：每个会话的连续压缩计数（Codex hook 记录自动压缩时间戳）、触发窗口、checkpoint 路径、写入该会话的插件版本；
 - `checkpoints/*.md`：触发时写下的 Markdown 模板，等待 agent 或你填写；
-- `events.jsonl`：触发事件，超过 1 MiB 时轮转清空。
+- `events.jsonl`：触发事件，每条都带 `pluginVersion`，超过 1 MiB 时轮转清空。
+
+`state.json` 顶层也有 `pluginVersion`，表示最后一次写入的插件版本。`pluginVersion` 运行时从 `package.json` 读取；早期版本写下的记录没有该字段，`status` 中显示为 `v-`。
 
 ```bash
 bun bin/breaker.mjs status
@@ -128,6 +130,8 @@ bun bin/breaker.mjs path
 bun bin/breaker.mjs reset <session-id-or-substring>
 bun bin/breaker.mjs reset --all
 ```
+
+`status` 第一行显示当前运行的插件版本，每个会话行末尾的 `v<version>` 是该会话最后一次写入时的版本，便于区分不同版本产生的数据。
 
 checkpoint 模板要求填写：
 

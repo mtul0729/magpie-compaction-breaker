@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
 import { loadState, listCheckpoints, resolveDataDir, saveState, statePath } from "../lib/store.mjs";
+import { pluginVersion } from "../lib/version.mjs";
 
 const [command = "status", argument] = process.argv.slice(2);
 const dir = resolveDataDir({});
@@ -21,6 +22,7 @@ function age(ms) {
 if (command === "status") {
   console.log(`data: ${dir}`);
   console.log(`state: ${statePath(dir)}`);
+  console.log(`plugin: ${pluginVersion()}`);
   const rows = sessions();
   if (!rows.length) {
     console.log("no sessions recorded");
@@ -33,7 +35,7 @@ if (command === "status") {
             ? "WARNED"
             : "ok";
       console.log(
-        `${trip.padEnd(8)} churn=${String(session.churnStreak ?? session.fastStreak ?? 0).padStart(2)} trips=${String(session.tripCount || 0).padStart(2)} turns=${String(session.normalTurnsSinceCompaction || 0).padStart(2)} ${age(session.lastSeenAt)}  ${key}`
+        `${trip.padEnd(8)} churn=${String(session.churnStreak ?? session.fastStreak ?? 0).padStart(2)} trips=${String(session.tripCount || 0).padStart(2)} turns=${String(session.normalTurnsSinceCompaction || 0).padStart(2)} ${age(session.lastSeenAt)} v${session.pluginVersion || "-"}  ${key}`
       );
       if (session.lastCheckpoint) console.log(`         checkpoint: ${session.lastCheckpoint}`);
     }

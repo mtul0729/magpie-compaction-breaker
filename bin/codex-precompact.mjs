@@ -9,6 +9,7 @@ import {
   writeCheckpoint
 } from "../lib/store.mjs";
 import { analyzeRefill, fetchUsageRows } from "../lib/magpieUsage.mjs";
+import { pluginVersion } from "../lib/version.mjs";
 
 const DEFAULTS = {
   mode: "enforce",
@@ -102,6 +103,7 @@ function emit(result) {
 function sessionFor(state, key, now) {
   const existing = state.sessions[key];
   if (existing && typeof existing === "object") {
+    existing.pluginVersion = pluginVersion();
     if (!Number.isFinite(existing.warnedAt)) existing.warnedAt = 0;
     if (!Number.isFinite(existing.warnCount)) existing.warnCount = 0;
     if (!Number.isFinite(existing.warnInjectedAt)) existing.warnInjectedAt = 0;
@@ -134,6 +136,7 @@ function sessionFor(state, key, now) {
   return {
     createdAt: now,
     lastSeenAt: now,
+    pluginVersion: pluginVersion(),
     compactionTimes: [],
     warnedAt: 0,
     warnCount: 0,

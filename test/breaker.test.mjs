@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { MARKER, hasMarker, systemText } from "../lib/detect.mjs";
 import { onRequest, processRequest } from "../breaker.hooks.mjs";
 import { onRequest as middleware } from "../breaker.middleware.js";
+import { pluginVersion } from "../lib/version.mjs";
 
 const prompt =
   "Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests.";
@@ -54,8 +55,12 @@ describe("breaker state machine", () => {
     expect(result.warned).toBe(true);
     expect(result.tripped).toBe(false);
     expect(result.session.fastStreak).toBe(3);
+    expect(result.session.pluginVersion).toBe(pluginVersion());
     expect(existsSync(result.session.lastCheckpoint)).toBe(true);
     expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain("Compaction breaker warning");
+    expect(readFileSync(result.session.lastCheckpoint, "utf8")).toContain(
+      `plugin version: ${pluginVersion()}`
+    );
     expect(systemText(third)).toContain("[compaction-breaker]");
     expect(systemText(third)).toContain("This is a warning, not a block");
     expect(hasMarker(third)).toBe(false);

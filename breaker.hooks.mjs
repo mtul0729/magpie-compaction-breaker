@@ -9,6 +9,7 @@ import {
   sessionKey,
   writeCheckpoint
 } from "./lib/store.mjs";
+import { pluginVersion } from "./lib/version.mjs";
 
 export const DEFAULTS = {
   mode: "enforce",
@@ -159,6 +160,7 @@ export function processRequest(body, ctx = {}, now = Date.now(), options = optio
   const session = liveSession(state, key, now);
   state.sessions[key] = session;
   session.lastSeenAt = now;
+  session.pluginVersion = pluginVersion();
 
   let changed = false;
   if (session.tripUntil && now >= session.tripUntil) {
