@@ -8,6 +8,28 @@ cd magpie-compaction-breaker
 bun test
 ```
 
+## 版本 bump 护栏
+
+运行时文件（`package.json`、`.codex-plugin/plugin.json`、`codex-hooks.json`、
+`breaker.hooks.mjs`、`breaker.middleware.js`、`lib/`、`bin/`）相对 `origin/main`
+（本地没有远端跟踪分支时用 `HEAD~1`）一旦有改动，
+`package.json` 和 `.codex-plugin/plugin.json` 的版本必须同时提高；否则 `bun test` 会失败并
+列出需要 bump 的文件。
+
+```bash
+bun scripts/version-guard.mjs             # 已提交 + 未提交改动
+bun scripts/version-guard.mjs --committed # 只检查将要 push 的提交
+```
+
+确认这次改动确实不需要 bump 时，可以临时设置 `COMPACTION_BREAKER_SKIP_VERSION_BUMP=1`，
+但不要把它当成常规路径。
+
+可选：把检查接到 pre-push。仓库带了 `.githooks/pre-push`，每个 clone 执行一次：
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ## 代码结构
 
 | 路径 | 职责 |
