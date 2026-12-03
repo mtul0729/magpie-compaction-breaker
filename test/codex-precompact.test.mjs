@@ -64,6 +64,8 @@ describe("Codex PreCompact hook", () => {
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain(
         `plugin version: ${pluginVersion()}`
       );
+      expect(readFileSync(checkpointOf(dir), "utf8")).toContain("Add one line before continuing");
+      expect(readFileSync(checkpointOf(dir), "utf8")).not.toContain("1. Current goal");
       expect(stateOf(dir).sessions[`precompact:${SESSION}`].pluginVersion).toBe(pluginVersion());
 
       const third = await runHook(script, dir, T0 + 120_000, event(), env);
@@ -71,6 +73,7 @@ describe("Codex PreCompact hook", () => {
       expect(third.stopReason).toContain("compaction-breaker");
       expect(third.stopReason).toContain("automatic compaction 3");
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("Compaction breaker blocked");
+      expect(readFileSync(checkpointOf(dir), "utf8")).toContain("1. Current goal");
 
       // maxRejects=1: the next compaction in the cooldown window is allowed.
       expect((await runHook(script, dir, T0 + 180_000, event(), env)).continue).toBe(true);

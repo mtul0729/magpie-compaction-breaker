@@ -74,6 +74,9 @@ describe("Codex UserPromptSubmit hook", () => {
       expect(out.hookSpecificOutput.additionalContext).toContain("compaction-breaker");
       expect(out.hookSpecificOutput.additionalContext).toContain("checkpoint");
       expect(out.hookSpecificOutput.additionalContext).toContain("3.5x");
+      expect(out.hookSpecificOutput.additionalContext).toContain("当前目标 + 下一步");
+      expect(out.hookSpecificOutput.additionalContext).toContain("新任务");
+      expect(out.hookSpecificOutput.additionalContext).not.toContain("已验证内容");
 
       const again = await runHook(promptsubmit, dir, T0 + 62_000, promptEvent());
       expect(again.continue).toBe(true);

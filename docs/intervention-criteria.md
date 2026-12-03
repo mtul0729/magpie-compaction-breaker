@@ -256,7 +256,7 @@ attemptTimes.length >= frequencyThreshold
    - `ineffective-compaction`：换新会话或交给人，不要在同一会话里继续硬压；
    - `oversized-output`：不要整文件重读，用 `rg -n -C`，限制单次命令输出；
    - `context-churn`：不要重新推导已有状态，先读 checkpoint，缩小搜索；
-4. **checkpoint 路径和必填项**：当前目标、已验证内容、排除项、下一步、不要再整读的文件；
+4. **checkpoint 路径和动作**：warning 只要求“如果任务在继续，补一行当前目标 + 下一步”，并明确允许新任务在尚无状态可存时忽略；block 才要求完整五项；
 5. **升级条件**：当前是 warning，什么情况下会变成 block；
 6. **决策边界**：如果下一步需要决策、计划冲突或超出边界，停下来问用户。
 
