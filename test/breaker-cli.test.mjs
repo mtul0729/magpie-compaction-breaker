@@ -229,6 +229,27 @@ describe("breaker CLI", () => {
     expect(data.events).toHaveLength(1);
   });
 
+  test("show prefers a tripped hook session over its gateway key", async () => {
+    const now = Date.now();
+    const { root } = createState({
+      "session-a": { lastSeenAt: now - 60_000, pluginVersion },
+      "precompact:session-a": {
+        lastSeenAt: now,
+        churnStreak: 2,
+        tripCount: 1,
+        tripUntil: now + 60_000,
+        pluginVersion
+      }
+    });
+
+    const result = await runCli(["show", "session-a"], root);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("session: precompact:session-a");
+    expect(result.stdout).toContain("related: session-a");
+    expect(result.stdout).toContain("status: TRIPPED");
+  });
+
   test("show rejects an ambiguous session query", async () => {
     const { root } = createState({
       "session-a": { lastSeenAt: Date.now() },
@@ -286,6 +307,35 @@ describe("breaker CLI", () => {
     expect(data.errors).toBe(0);
     expect(data.checks.find((check) => check.id === "library").status).toBe("ok");
     expect(data.checks.find((check) => check.id === "codex-hooks").status).toBe("ok");
+  });
+
+  test("doctor fails when the library copy is stale", async () => {
+    const { root } = createState();
+    const library = join(
+      root,
+      "magpie",
+      "library",
+      "plugins",
+      "magpie-compaction-breaker"
+    );
+    mkdirSync(join(library, ".codex-plugin"), { recursive: true });
+    writeFileSync(
+      join(library, "package.json"),
+      `${JSON.stringify({ version: "0.0.0" })}\n`
+    );
+    writeFileSync(
+      join(library, ".codex-plugin", "plugin.json"),
+      `${JSON.stringify({ version: "0.0.0" })}\n`
+    );
+
+    const result = await runCli(["doctor", "--json"], root, {
+      CODEX_HOME: join(root, "codex")
+    });
+    const data = JSON.parse(result.stdout);
+
+    expect(result.code).toBe(1);
+    expect(data.ok).toBe(false);
+    expect(data.checks.find((check) => check.id === "library").status).toBe("error");
   });
 
   test("reset clears the matching session and saves state", async () => {

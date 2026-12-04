@@ -72,6 +72,8 @@ describe("Codex PreCompact hook", () => {
       expect(third.continue).toBe(false);
       expect(third.stopReason).toContain("compaction-breaker");
       expect(third.stopReason).toContain("automatic compaction 3");
+      expect(third.stopReason).toContain("the next automatic compaction will be allowed");
+      expect(third.stopReason).not.toContain("after the cooldown");
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("Compaction breaker blocked");
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("1. Current goal");
 

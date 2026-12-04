@@ -211,6 +211,10 @@ function warningMessage(session, options, checkpoint) {
 }
 
 function stopReason(session, options, checkpoint) {
+  const afterBlock =
+    options.maxRejects <= 1
+      ? "This was the only rejection for the current cooldown; the next automatic compaction will be allowed. Manual /compact is never blocked."
+      : `At most ${options.maxRejects} automatic compactions are rejected per ${options.cooldownMinutes}-minute cooldown; manual /compact is never blocked.`;
   return [
     `compaction-breaker: low-yield compaction again (cause=${session.lastCause || "unknown"}). Context was rebuilt to ${ratioText(session.lastRefillRatio)} its post-compaction size (${percentText(session.lastRefillFraction)} of the working window, ${tokensText(session.lastRefillTokens)} tokens) within ${minutesText(session.lastRefillMinutes)} minutes.`,
     `This is automatic compaction ${session.blockedAutoCompactions} in the ${options.windowMinutes}-minute window, with ${session.churnStreak} consecutive low-yield compaction(s).`,
@@ -218,7 +222,7 @@ function stopReason(session, options, checkpoint) {
     causeAdvice(session),
     `A checkpoint was written to ${checkpoint}.`,
     "Fill it in in the user's language (current goal, verified work, ruled-out directions, next step, files not to re-read), then resume.",
-    "The next automatic compaction in this session is allowed after the cooldown."
+    afterBlock
   ].join(" ");
 }
 

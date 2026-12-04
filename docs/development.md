@@ -24,7 +24,8 @@ bun scripts/version-guard.mjs --committed # 只检查将要 push 的提交
 确认这次改动确实不需要 bump 时，可以临时设置 `COMPACTION_BREAKER_SKIP_VERSION_BUMP=1`，
 但不要把它当成常规路径。
 
-可选：把检查接到 pre-push。仓库带了 `.githooks/pre-push`，每个 clone 执行一次：
+把检查接到 pre-push。仓库带了 `.githooks/pre-push`，每个 clone 执行一次；
+`bun run release:local` 也会在缺少配置时自动设置：
 
 ```bash
 git config core.hooksPath .githooks

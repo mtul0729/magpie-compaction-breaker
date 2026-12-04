@@ -19,6 +19,7 @@ No build step or dependency install; Bun loads the ESM sources directly.
 - `bun test -t "fifth fast compaction"` runs tests matching a name.
 - `bun bin/breaker.mjs status` shows sessions, checkpoints, and warning state.
 - `bun bin/breaker.mjs checkpoints` lists checkpoint files; `reset <session|--all>` clears state.
+- `bun run release:local` refreshes the local gateway and Codex hook copies, then runs `doctor`.
 
 ## Coding Style & Naming Conventions
 
@@ -30,6 +31,13 @@ No build step or dependency install; Bun loads the ESM sources directly.
 ## Testing Guidelines
 
 Tests use `bun:test` with `describe` and `test`; `*.test.mjs` files use behavior names such as `"the fifth fast compaction blocks..."`. No coverage threshold is configured. Add tests for detection, every mode, edge cases, and failure-open behavior. Isolate state with temp directories or `XDG_CONFIG_HOME`.
+
+## Release & Local Install
+
+- Bump `package.json` and `.codex-plugin/plugin.json` together before committing runtime changes.
+- Run `bun test` and `bun run check:version`.
+- Run `bun run release:local` before `git push`; the pre-push hook also runs the version guard and `doctor`.
+- Follow the full checklist in `docs/release.md`, including how existing Codex sessions reload.
 
 ## Configuration & Safety
 

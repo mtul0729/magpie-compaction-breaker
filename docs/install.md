@@ -57,6 +57,7 @@ hooks 审查里的 `PreCompact`、`SessionStart` 和 `UserPromptSubmit`”转告
 ## 更新
 
 两层是两个独立产物。改了哪一层，就更新哪一层；两层都改，就两个都做。
+维护者发版时的完整顺序见 [发布与本地更新](release.md)。
 
 ### 网关插件
 
@@ -99,9 +100,10 @@ magpie library plugin update magpie-compaction-breaker
 最稳妥的一次完整更新：
 
 ```bash
-magpie plugin update
-magpie library plugin update magpie-compaction-breaker
+bun run release:local
 ```
+
+这个命令会重载网关插件、刷新 Codex hook 副本，并运行 `doctor`。
 
 然后：
 
@@ -109,7 +111,7 @@ magpie library plugin update magpie-compaction-breaker
 2. 用 `codex resume <session-id>` 恢复原会话；不知道 ID 就运行 `codex resume` 选择。恢复保留历史，但会启动新进程并重新加载 hook 声明。
 3. 如果 hooks 审查提示新条目，选择信任。
 4. 发一条消息或触发一次压缩。
-5. 验证版本：`bun bin/breaker.mjs show <session-id>` 应显示 `plugin: v0.6.1`；`status` 对应行末尾应出现 `v0.6.1`。版本只在产生下一次状态写入时记录，旧行显示 `v-` 不代表安装失败。
+5. 验证版本：`bun bin/breaker.mjs show <session-id>` 应显示与 `package.json` 一致的版本号；`status` 对应行末尾也应出现该版本。版本只在产生下一次状态写入时记录，旧行显示旧版本或 `v-` 不代表安装失败。
 
 只改脚本、hook 条目和命令不变时，运行中的进程可能在下一次事件直接读到新脚本；但不要把这一实现细节当成保证，`codex resume` 才是确定性的做法。
 

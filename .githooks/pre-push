@@ -1,2 +1,3 @@
 #!/bin/sh
-exec bun scripts/version-guard.mjs --committed
+bun scripts/version-guard.mjs --committed || exit 1
+bun bin/breaker.mjs doctor || exit 1
