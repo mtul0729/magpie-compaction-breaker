@@ -136,7 +136,11 @@ ledger 复算，误判时也能看出是哪个量越线。需要知道的边界�
 - 被中止的尝试仍计入窗口内的自动压缩次数，因为它确实发生了；但它不会写入“已完成的
   压缩”基线，下一次分析仍以上一次真正完成的压缩为起点，避免用不存在的压缩行去算回涨；
 - 同一触发窗口只拦一次（`maxRejects=1`），之后 `30` 分钟冷却期内自动压缩放行，
-  避免把会话永久卡死；
+  避免把会话永久卡死；冷却期内每次放行的低产出压缩都写一条
+  `codex-precompact-low-yield` 事件（`stage: "allowed-after-trip"`），便于在
+  `status` / 事件流里区分“被忽略”与“按设计放行”；
+- 阻断返回同时带 `stopReason` 和 `systemMessage`：前者触发 `TurnAborted`，后者让
+  Codex 在界面里显示阻断原因和 checkpoint 路径，而不是只显示一条中断；
 - `observe` / `advisory` 只记录 warning，不进入阻断冷却；只有 `enforce` 会写 blocked
   checkpoint 并占用一次阻断额度；
 - 任何输入、状态或 usage API 异常都输出 `{"continue":true}`，失败时放行；

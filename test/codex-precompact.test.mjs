@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pluginVersion } from "../lib/version.mjs";
+import { readEvents } from "../lib/store.mjs";
 import { compactionRow, ordinaryRow, refillRows, runHook, startUsageServer } from "./helpers.mjs";
 
 const script = fileURLToPath(new URL("../bin/codex-precompact.mjs", import.meta.url));
@@ -74,11 +75,17 @@ describe("Codex PreCompact hook", () => {
       expect(third.stopReason).toContain("automatic compaction 3");
       expect(third.stopReason).toContain("the next automatic compaction will be allowed");
       expect(third.stopReason).not.toContain("after the cooldown");
+      expect(third.systemMessage).toContain("blocked this automatic compaction");
+      expect(third.systemMessage).toContain(checkpointOf(dir));
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("Compaction breaker blocked");
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("1. Current goal");
 
       // maxRejects=1: the next compaction in the cooldown window is allowed.
       expect((await runHook(script, dir, T0 + 180_000, event(), env)).continue).toBe(true);
+      const allowed = readEvents(join(dir, "magpie", "compaction-breaker"))
+        .findLast((row) => row.event === "codex-precompact-low-yield");
+      expect(allowed.stage).toBe("allowed-after-trip");
+      expect(allowed.checkpoint).toBe(checkpointOf(dir));
     });
   });
 

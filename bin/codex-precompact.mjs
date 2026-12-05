@@ -226,6 +226,18 @@ function stopReason(session, options, checkpoint) {
   ].join(" ");
 }
 
+function blockMessage(session, options, checkpoint) {
+  const afterBlock =
+    options.maxRejects <= 1
+      ? "The next automatic compaction will be allowed. Manual /compact is never blocked."
+      : `Up to ${options.maxRejects} automatic compactions are rejected per ${options.cooldownMinutes}-minute cooldown. Manual /compact is never blocked.`;
+  return [
+    `compaction-breaker blocked this automatic compaction (cause=${session.lastCause || "unknown"}, ${session.churnStreak} consecutive low-yield compaction(s)).`,
+    `Checkpoint: ${checkpoint}.`,
+    afterBlock
+  ].join(" ");
+}
+
 async function decide(payload) {
   const optionsNow = options();
   if (optionsNow.mode === "off") return { continue: true };
@@ -442,9 +454,14 @@ async function decide(payload) {
   }
 
   let blocked = false;
-  if (session.tripUntil && now < session.tripUntil && (session.rejects || 0) < optionsNow.maxRejects) {
-    session.rejects = (session.rejects || 0) + 1;
-    blocked = optionsNow.mode === "enforce";
+  let allowedAfterTrip = false;
+  if (session.tripUntil && now < session.tripUntil) {
+    if ((session.rejects || 0) < optionsNow.maxRejects) {
+      session.rejects = (session.rejects || 0) + 1;
+      blocked = optionsNow.mode === "enforce";
+    } else if (refill.suspicious === true) {
+      allowedAfterTrip = true;
+    }
   }
   if (blocked) {
     session.blockedAt = now;
@@ -455,7 +472,34 @@ async function decide(payload) {
   }
 
   saveState(dir, state);
-  if (blocked) return { continue: false, stopReason: stopReason(session, optionsNow, session.lastCheckpoint) };
+  if (allowedAfterTrip) {
+    appendEvent(dir, {
+      at: new Date(now).toISOString(),
+      event: "codex-precompact-low-yield",
+      stage: "allowed-after-trip",
+      agent: "codex",
+      session: sessionId,
+      churnStreak: session.churnStreak,
+      cause: session.lastCause,
+      refillRatio: session.lastRefillRatio,
+      refillFraction: session.lastRefillFraction,
+      freedFraction: session.lastFreedFraction,
+      refillMinutes: session.lastRefillMinutes,
+      refillTokens: session.lastRefillTokens,
+      requestsBetween: session.lastRequestsBetween,
+      maxStepTokens: session.lastMaxStepTokens,
+      tripCount: session.tripCount,
+      rejects: session.rejects,
+      checkpoint: session.lastCheckpoint
+    });
+  }
+  if (blocked) {
+    return {
+      continue: false,
+      stopReason: stopReason(session, optionsNow, session.lastCheckpoint),
+      systemMessage: blockMessage(session, optionsNow, session.lastCheckpoint)
+    };
+  }
   if (warned) return { continue: true, systemMessage: warningMessage(session, optionsNow, session.lastCheckpoint) };
   return { continue: true };
 }

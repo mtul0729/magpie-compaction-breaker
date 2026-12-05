@@ -1,6 +1,6 @@
 {
   "name": "magpie-compaction-breaker",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Warn Codex before low-yield automatic compactions, then stop the next one if it does not recover",
   "hooks": "./codex-hooks.json"
 }
