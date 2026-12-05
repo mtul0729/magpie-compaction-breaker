@@ -238,6 +238,15 @@ function blockMessage(session, options, checkpoint) {
   ].join(" ");
 }
 
+function allowedAfterTripMessage(session, checkpoint) {
+  return [
+    `compaction-breaker: still in a low-yield compaction loop (cause=${session.lastCause || "unknown"}, ${session.churnStreak} in a row, latest refill ${ratioText(session.lastRefillRatio)}).`,
+    "This compaction is allowed because the cooldown already used its rejection.",
+    `Checkpoint: ${checkpoint}.`,
+    "Fill it in, stop re-reading whole files, and cap command output."
+  ].join(" ");
+}
+
 async function decide(payload) {
   const optionsNow = options();
   if (optionsNow.mode === "off") return { continue: true };
@@ -263,6 +272,8 @@ async function decide(payload) {
     session.blockedAt = 0;
     session.blockedCount = 0;
     session.blockInjectedAt = 0;
+    session.allowReminderAt = 0;
+    session.allowReminderInjectedAt = 0;
     session.churnStreak = 0;
   }
 
@@ -329,6 +340,8 @@ async function decide(payload) {
       session.warnedAt = 0;
       session.warnCount = 0;
       session.warnInjectedAt = 0;
+      session.allowReminderAt = 0;
+      session.allowReminderInjectedAt = 0;
       // Keep blockedAt/blockInjectedAt until the block note is delivered or the
       // cooldown expires; a productive compaction must not erase the abort reason.
     }
@@ -468,6 +481,10 @@ async function decide(payload) {
     session.blockInjectedAt = 0;
   } else {
     session.compactionTimes = [...session.compactionTimes, now];
+    if (allowedAfterTrip) {
+      session.allowReminderAt = now;
+      session.allowReminderInjectedAt = 0;
+    }
   }
 
   saveState(dir, state);
@@ -500,6 +517,9 @@ async function decide(payload) {
     };
   }
   if (warned) return { continue: true, systemMessage: warningMessage(session, optionsNow, session.lastCheckpoint) };
+  if (allowedAfterTrip) {
+    return { continue: true, systemMessage: allowedAfterTripMessage(session, session.lastCheckpoint) };
+  }
   return { continue: true };
 }
 

@@ -143,6 +143,8 @@ ledger 复算，误判时也能看出是哪个量越线。需要知道的边界�
   Codex 在界面里显示阻断原因和 checkpoint 路径，而不是只显示一条中断；
 - 阻断原因会保留到真正注入模型或冷却期结束；即使中途出现一次正常压缩，下一次
   `UserPromptSubmit` 仍会把中止原因和 checkpoint 路径补进上下文，不会被静默清掉；
+- 冷却期内每次放行也会排队一条短提醒：下一次 `UserPromptSubmit` 会把“仍在低产出
+  压缩循环”、回涨倍数和 checkpoint 路径注入模型，播报一次后清除；
 - `observe` / `advisory` 只记录 warning，不进入阻断冷却；只有 `enforce` 会写 blocked
   checkpoint 并占用一次阻断额度；
 - 任何输入、状态或 usage API 异常都输出 `{"continue":true}`，失败时放行；

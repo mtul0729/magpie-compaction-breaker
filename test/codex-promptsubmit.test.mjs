@@ -173,6 +173,41 @@ describe("Codex UserPromptSubmit hook", () => {
     });
   });
 
+  test("injects a short reminder for each allowed pass during the cooldown", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
+    const rows = refillRows(SESSION, [
+      { at: T0 },
+      { at: T0 + 60_000 },
+      { at: T0 + 120_000 },
+      { at: T0 + 180_000 }
+    ]);
+
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      const warned = await compact(dir, SESSION, [T0, T0 + 60_000], env);
+      expect(warned[1].systemMessage).toContain("This is a warning");
+      await runHook(promptsubmit, dir, T0 + 61_000, promptEvent());
+
+      const blocked = await runHook(precompact, dir, T0 + 120_000, precompactEvent(), env);
+      expect(blocked.continue).toBe(false);
+
+      const blockedNote = await runHook(promptsubmit, dir, T0 + 121_000, promptEvent());
+      expect(blockedNote.hookSpecificOutput.additionalContext).toContain("已被中止");
+
+      const allowed = await runHook(precompact, dir, T0 + 180_000, precompactEvent(), env);
+      expect(allowed.continue).toBe(true);
+      expect(allowed.systemMessage).toContain("low-yield compaction loop");
+
+      const reminder = await runHook(promptsubmit, dir, T0 + 181_000, promptEvent());
+      expect(reminder.continue).toBe(true);
+      expect(reminder.hookSpecificOutput.additionalContext).toContain("仍在低产出压缩循环");
+      expect(reminder.hookSpecificOutput.additionalContext).toContain("已放行");
+
+      const again = await runHook(promptsubmit, dir, T0 + 182_000, promptEvent());
+      expect(again.hookSpecificOutput).toBeUndefined();
+    });
+  });
+
   test("does not inject without a warning", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
     const out = await runHook(promptsubmit, dir, T0, promptEvent("fresh"));

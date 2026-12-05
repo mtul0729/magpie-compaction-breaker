@@ -81,7 +81,10 @@ describe("Codex PreCompact hook", () => {
       expect(readFileSync(checkpointOf(dir), "utf8")).toContain("1. Current goal");
 
       // maxRejects=1: the next compaction in the cooldown window is allowed.
-      expect((await runHook(script, dir, T0 + 180_000, event(), env)).continue).toBe(true);
+      const allowedResult = await runHook(script, dir, T0 + 180_000, event(), env);
+      expect(allowedResult.continue).toBe(true);
+      expect(allowedResult.systemMessage).toContain("low-yield compaction loop");
+      expect(allowedResult.systemMessage).toContain(checkpointOf(dir));
       const allowed = readEvents(join(dir, "magpie", "compaction-breaker"))
         .findLast((row) => row.event === "codex-precompact-low-yield");
       expect(allowed.stage).toBe("allowed-after-trip");
