@@ -147,6 +147,32 @@ describe("Codex UserPromptSubmit hook", () => {
     });
   });
 
+  test("keeps the block reason when a productive compaction follows the block", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
+    const rows = refillRows(SESSION, [
+      { at: T0 },
+      { at: T0 + 60_000 },
+      { at: T0 + 120_000 },
+      { at: T0 + 180_000, post: 30_000, pre: 32_000 }
+    ]);
+
+    await withUsage(rows, async (url) => {
+      const env = { COMPACTION_BREAKER_MAGPIE_URL: url };
+      const results = await compact(dir, SESSION, [T0, T0 + 60_000, T0 + 120_000], env);
+      expect(results[2].continue).toBe(false);
+
+      // A productive compaction inside the cooldown resets the streak but must
+      // not erase the pending block explanation.
+      const allowed = await runHook(precompact, dir, T0 + 180_000, precompactEvent(), env);
+      expect(allowed.continue).toBe(true);
+
+      const out = await runHook(promptsubmit, dir, T0 + 181_000, promptEvent());
+      expect(out.continue).toBe(true);
+      expect(out.hookSpecificOutput.additionalContext).toContain("已被中止");
+      expect(out.hookSpecificOutput.additionalContext).toContain("等待决定");
+    });
+  });
+
   test("does not inject without a warning", async () => {
     const dir = mkdtempSync(join(tmpdir(), "promptsubmit-"));
     const out = await runHook(promptsubmit, dir, T0, promptEvent("fresh"));

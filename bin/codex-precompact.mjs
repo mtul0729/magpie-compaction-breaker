@@ -329,9 +329,8 @@ async function decide(payload) {
       session.warnedAt = 0;
       session.warnCount = 0;
       session.warnInjectedAt = 0;
-      session.blockedAt = 0;
-      session.blockedCount = 0;
-      session.blockInjectedAt = 0;
+      // Keep blockedAt/blockInjectedAt until the block note is delivered or the
+      // cooldown expires; a productive compaction must not erase the abort reason.
     }
   }
 

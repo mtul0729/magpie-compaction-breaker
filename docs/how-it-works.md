@@ -141,6 +141,8 @@ ledger 复算，误判时也能看出是哪个量越线。需要知道的边界�
   `status` / 事件流里区分“被忽略”与“按设计放行”；
 - 阻断返回同时带 `stopReason` 和 `systemMessage`：前者触发 `TurnAborted`，后者让
   Codex 在界面里显示阻断原因和 checkpoint 路径，而不是只显示一条中断；
+- 阻断原因会保留到真正注入模型或冷却期结束；即使中途出现一次正常压缩，下一次
+  `UserPromptSubmit` 仍会把中止原因和 checkpoint 路径补进上下文，不会被静默清掉；
 - `observe` / `advisory` 只记录 warning，不进入阻断冷却；只有 `enforce` 会写 blocked
   checkpoint 并占用一次阻断额度；
 - 任何输入、状态或 usage API 异常都输出 `{"continue":true}`，失败时放行；
